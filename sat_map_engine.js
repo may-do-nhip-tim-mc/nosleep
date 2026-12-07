@@ -311,7 +311,34 @@
   }
 
   // ==================== FALLBACK / BUNKER SVG RENDERER ====================
-  const ptSvg = (p) => `${numOr(p[0], 0) * 4.6},${numOr(p[1], 0) * 2.85}`;
+  function geoToPctXY(ll) {
+    if (!ll) return [50, 50];
+    const spanLat = 0.045 * Math.pow(2, 13 - DEFAULT_ZOOM);
+    const spanLng = spanLat / Math.max(0.25, Math.cos((CENTER[0] * Math.PI) / 180)) * 1.45;
+    const x = 50 + ((ll[1] - CENTER[1]) / spanLng) * 100;
+    const y = 50 - ((ll[0] - CENTER[0]) / spanLat) * 100;
+    return [Math.max(4, Math.min(96, x)), Math.max(6, Math.min(94, y))];
+  }
+
+  function resolvePctXY(obj) {
+    if (!obj) return [50, 50];
+    if (Array.isArray(obj) && obj.length >= 2) {
+      const a = Number(obj[0]), b = Number(obj[1]);
+      const looksGeo = (b < 0 || a < 0 || M.coordSystem === "geo" || (Math.abs(a - CENTER[0]) < 10 && Math.abs(b - CENTER[1]) < 10));
+      if (looksGeo && isGeoPair(a, b)) return geoToPctXY([a, b]);
+      return [numOr(a, 50), numOr(b, 50)];
+    }
+    if (typeof obj === "object") {
+      if (obj.x != null || obj.y != null) return [numOr(obj.x, 50), numOr(obj.y, 50)];
+      if (obj.lat != null && obj.lng != null) return geoToPctXY([Number(obj.lat), Number(obj.lng)]);
+    }
+    return [50, 50];
+  }
+
+  const ptSvg = (p) => {
+    const xy = resolvePctXY(p);
+    return `${(xy[0] * 4.6).toFixed(1)},${(xy[1] * 2.85).toFixed(1)}`;
+  };
   const polyLineSvg = (arr) => (Array.isArray(arr) && arr.length > 1 ? arr.map(ptSvg).join(" ") : "");
 
   function renderSvgFallback() {
@@ -404,8 +431,9 @@
     let anomLayer = "";
     const A = M.anomaly;
     if (A && A.type && A.type !== "none") {
-      const ax = numOr(A.x, 65) * 4.6;
-      const ay = numOr(A.y, 35) * 2.85;
+      const aXY = resolvePctXY(A);
+      const ax = aXY[0] * 4.6;
+      const ay = aXY[1] * 2.85;
       const ar = numOr(A.r, 14);
       const fade = isArchive ? 'opacity=".38" stroke-dasharray="3,3"' : "";
       const strokeMain = isRoad ? "#b91c1c" : "#e2e8f0";
@@ -425,16 +453,23 @@
 
     const labels = Array.isArray(M.streetLabels) ? M.streetLabels : [];
     const labelHtml = !showLost
-      ? labels.map((l) => `<div class="nm-slabel ${esc(l.kind || "road")}" style="left:${numOr(l.x, 50)}%;top:${numOr(l.y, 50)}%">${esc(l.text)}</div>`).join("")
+      ? labels.map((l) => {
+          const lXY = resolvePctXY(l);
+          return `<div class="nm-slabel ${esc(l.kind || "road")}" style="left:${lXY[0].toFixed(1)}%;top:${lXY[1].toFixed(1)}%">${esc(l.text)}</div>`;
+        }).join("")
       : "";
-    const userDot = !showLost && !isArchive && M.userPos
-      ? `<div class="nm-user abs ${M.signal === "drift" ? "drift" : ""}" style="left:${numOr(M.userPos.x, 50)}%;top:${numOr(M.userPos.y, 50)}%" title="${esc(M.userPos.label || "Bạn đang ở đây")}"></div>`
+    const uXY = M.userPos ? resolvePctXY(M.userPos) : null;
+    const userDot = !showLost && !isArchive && uXY
+      ? `<div class="nm-user abs ${M.signal === "drift" ? "drift" : ""}" style="left:${uXY[0].toFixed(1)}%;top:${uXY[1].toFixed(1)}%" title="${esc(M.userPos.label || "Bạn đang ở đây")}"></div>`
       : "";
     const pinMarkers = !showLost
-      ? pins.map((p, i) => `
-          <div class="nm-pin" data-pin="${i}" style="left:${numOr(p.x, 50)}%;top:${numOr(p.y, 50)}%" title="${esc(p.name)}">
+      ? pins.map((p, i) => {
+          const pXY = resolvePctXY(p);
+          return `
+          <div class="nm-pin" data-pin="${i}" style="left:${pXY[0].toFixed(1)}%;top:${pXY[1].toFixed(1)}%" title="${esc(p.name)}">
             <div class="nm-pin-wrap ${selectedPin === i ? "sel" : ""}"><div class="nm-pin-ring"></div><span class="nm-pin-ico">${esc(p.icon || "📍")}</span></div>
-          </div>`).join("")
+          </div>`;
+        }).join("")
       : "";
 
     elSvgWrap.innerHTML = `<svg class="nm-svg" viewBox="0 0 460 285" preserveAspectRatio="xMidYMid slice">${bgLayer}${trailLayer}${anomLayer}</svg>${labelHtml}${userDot}${pinMarkers}`;
