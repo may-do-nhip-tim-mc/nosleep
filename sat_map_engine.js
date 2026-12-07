@@ -10,6 +10,115 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
 
+  const numOr = (v, fb) => {
+    if (v === null || v === undefined || v === "") return fb;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fb;
+  };
+
+  function parseCoordsString(str) {
+    if (!str) return null;
+    const s = String(str).trim();
+    // DMS: 48°51'14"N, 87°12'08"W
+    const dms = s.match(/(\d+(?:\.\d+)?)\s*[°]\s*(\d+(?:\.\d+)?)?\s*['′]?\s*(\d+(?:\.\d+)?)?\s*["″]?\s*([NSns])[,\s]+(\d+(?:\.\d+)?)\s*[°]\s*(\d+(?:\.\d+)?)?\s*['′]?\s*(\d+(?:\.\d+)?)?\s*["″]?\s*([EWew])/);
+    if (dms) {
+      let lat = parseFloat(dms[1]) + (parseFloat(dms[2] || 0) / 60) + (parseFloat(dms[3] || 0) / 3600);
+      let lng = parseFloat(dms[5]) + (parseFloat(dms[6] || 0) / 60) + (parseFloat(dms[7] || 0) / 3600);
+      if (dms[4].toUpperCase() === "S") lat = -lat;
+      if (dms[8].toUpperCase() === "W") lng = -lng;
+      return [lat, lng];
+    }
+    // Decimal with optional N/S/E/W: 48.8539° N, 87.2022° W or 48.8539, -87.2022
+    const dec = s.match(/(-?\d+(?:\.\d+)?)\s*°?\s*([NSns])?[,\s]+(-?\d+(?:\.\d+)?)\s*°?\s*([EWew])?/);
+    if (dec) {
+      let lat = parseFloat(dec[1]);
+      let lng = parseFloat(dec[3]);
+      if (dec[2] && dec[2].toUpperCase() === "S") lat = -Math.abs(lat);
+      if (dec[4] && dec[4].toUpperCase() === "W") lng = -Math.abs(lng);
+      if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return [lat, lng];
+    }
+    return null;
+  }
+
+  function isGeoPair(a, b) {
+    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180;
+  }
+
+  function getInitialCenter() {
+    if (Array.isArray(M.center) && M.center.length >= 2) {
+      const a = Number(M.center[0]), b = Number(M.center[1]);
+      if (isGeoPair(a, b)) return [a, b];
+    }
+    if (M.center && typeof M.center === "object" && M.center.lat != null && M.center.lng != null) {
+      const a = Number(M.center.lat), b = Number(M.center.lng);
+      if (isGeoPair(a, b)) return [a, b];
+    }
+    if (M.userPos && M.userPos.lat != null && M.userPos.lng != null) {
+      const a = Number(M.userPos.lat), b = Number(M.userPos.lng);
+      if (isGeoPair(a, b)) return [a, b];
+    }
+    const parsed = parseCoordsString(M.coords);
+    if (parsed) return parsed;
+    if (Array.isArray(M.pins)) {
+      for (const p of M.pins) {
+        if (p && p.lat != null && p.lng != null) {
+          const a = Number(p.lat), b = Number(p.lng);
+          if (isGeoPair(a, b)) return [a, b];
+        }
+      }
+    }
+    return [48.8539, -87.2022]; // Default: North Shore Lake Superior, Hwy 17 Ontario
+  }
+
+  const CENTER = getInitialCenter();
+  const isBunkerMode = M.biome === "bunker" || M.mode === "bunker";
+  const DEFAULT_ZOOM = numOr(M.zoom, M.biome === "urban" ? 15 : 13);
+
+  function legacyXYToLatLng(x, y) {
+    const spanLat = 0.045 * Math.pow(2, 13 - DEFAULT_ZOOM);
+    const spanLng = spanLat / Math.max(0.25, Math.cos((CENTER[0] * Math.PI) / 180)) * 1.45;
+    const lat = CENTER[0] + ((50 - numOr(y, 50)) / 100) * spanLat;
+    const lng = CENTER[1] + ((numOr(x, 50) - 50) / 100) * spanLng;
+    return [lat, lng];
+  }
+
+  function resolvePoint(obj) {
+    if (!obj) return null;
+    if (Array.isArray(obj) && obj.length >= 2) {
+      const a = Number(obj[0]), b = Number(obj[1]);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+      const looksGeo = (b < 0 || a < 0 || M.coordSystem === "geo" || (Math.abs(a - CENTER[0]) < 10 && Math.abs(b - CENTER[1]) < 10));
+      if (looksGeo && isGeoPair(a, b)) return [a, b];
+      return legacyXYToLatLng(a, b);
+    }
+    if (typeof obj === "object") {
+      if (obj.lat != null && obj.lng != null) {
+        const a = Number(obj.lat), b = Number(obj.lng);
+        if (isGeoPair(a, b)) return [a, b];
+      }
+      if (obj.x != null || obj.y != null) {
+        return legacyXYToLatLng(obj.x, obj.y);
+      }
+    }
+    return null;
+  }
+
+  function haversineKm(ll1, ll2) {
+    if (!ll1 || !ll2) return null;
+    const R = 6371;
+    const dLat = ((ll2[0] - ll1[0]) * Math.PI) / 180;
+    const dLng = ((ll2[1] - ll1[1]) * Math.PI) / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos((ll1[0] * Math.PI) / 180) * Math.cos((ll2[0] * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function fmtDist(km) {
+    if (km == null || !Number.isFinite(km)) return "";
+    if (km < 0.05) return "Ngay tại đây";
+    if (km < 1) return "Cách " + Math.round(km * 1000) + "m";
+    return "Cách " + km.toFixed(1) + "km";
+  }
+
   const BIOMES = {
     urban:  { base: "#1a1f26", patch1: "#232a34", patch2: "#14181e", water: "#122130", rock: "#2f3742", grid: "rgba(160,178,200,.18)" },
     forest: { base: "#142018", patch1: "#1c2e21", patch2: "#0e1711", water: "#10212e", rock: "#2a312d", grid: "rgba(163,190,170,.16)" },
@@ -30,42 +139,46 @@
 
   const style = document.createElement("style");
   style.textContent = `
-    #north-map-root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:460px;margin:10px auto;color:#e5ece8;line-height:1.45}
-    @keyframes nmPulse{0%{box-shadow:0 0 0 0 rgba(56,189,248,.65)}70%{box-shadow:0 0 0 12px rgba(56,189,248,0)}100%{box-shadow:0 0 0 0 rgba(56,189,248,0)}}
-    .nm-shell{background:#121619;border:1px solid #283238;border-radius:16px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.48)}
+    #north-map-root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:480px;margin:10px auto;color:#e5ece8;line-height:1.45}
+    @keyframes nmPulse{0%{box-shadow:0 0 0 0 rgba(37,99,235,.75)}70%{box-shadow:0 0 0 14px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+    .nm-shell{background:#121619;border:1px solid #283238;border-radius:16px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.5)}
     .nm-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 13px;background:#181e22;border-bottom:1px solid #283238;font-size:11.5px}
     .nm-brand{font-weight:700;letter-spacing:.35px;color:#d6e4dc;display:flex;align-items:center;gap:6px}
     .nm-sig{font-weight:600;color:${sig.color};font-size:11px;white-space:nowrap}
-    .nm-toolbar{display:flex;gap:6px;padding:8px 11px;background:#141a1d;border-bottom:1px solid #242e33;flex-wrap:wrap}
+    .nm-toolbar{display:flex;gap:6px;padding:8px 11px;background:#141a1d;border-bottom:1px solid #242e33;flex-wrap:wrap;align-items:center}
     .nm-tbtn{border:1px solid #2d3940;background:#1b2328;color:#9fb0aa;border-radius:8px;padding:4px 9px;font-size:11px;font-weight:600;cursor:pointer;transition:all .15s}
     .nm-tbtn.active{background:#2d5a43;border-color:#498f6b;color:#f0fdf4}
     .nm-tbtn.road.active{background:#1d4ed8;border-color:#60a5fa;color:#eff6ff}
     .nm-tbtn.arch.active{background:#52412b;border-color:#b48a4e;color:#fef3c7}
-    .nm-view{position:relative;height:245px;background:${B.base};overflow:hidden;user-select:none}
+    .nm-tbtn.recenter{margin-left:auto;padding:4px 8px;color:#cbd5e1}
+    .nm-view{position:relative;height:285px;background:${B.base};overflow:hidden;user-select:none}
+    .nm-leaflet{position:absolute;inset:0;width:100%;height:100%;z-index:1;background:#0e1418}
+    .nm-view.archive .nm-leaflet .leaflet-tile-pane{filter:grayscale(100%) contrast(1.24) sepia(28%) brightness(.92)}
     .nm-svg{position:absolute;inset:0;width:100%;height:100%;display:block;transition:filter .25s}
     .nm-view.archive .nm-svg{filter:grayscale(100%) contrast(1.22) sepia(26%) brightness(.92)}
-    .nm-scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.14) 0,rgba(0,0,0,.14) 1px,transparent 1px,transparent 3px);opacity:.2}
-    .nm-view.road .nm-scan{opacity:0}
-    .nm-view.archive .nm-scan{opacity:.48}
-    .nm-hud-tl{position:absolute;top:8px;left:8px;background:rgba(12,16,18,.82);border:1px solid rgba(255,255,255,.14);border-radius:6px;padding:3px 7px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#e2e8f0;backdrop-filter:blur(4px);z-index:3}
-    .nm-hud-tr{position:absolute;top:8px;right:8px;background:rgba(12,16,18,.82);border:1px solid rgba(255,255,255,.14);border-radius:6px;padding:3px 7px;font-size:10px;font-weight:700;color:#cbd5e1;text-align:center;z-index:3}
-    .nm-hud-bl{position:absolute;bottom:8px;left:8px;background:rgba(12,16,18,.82);border:1px solid rgba(255,255,255,.14);border-radius:6px;padding:2px 7px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:#cbd5e1;z-index:3}
+    .nm-scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0,rgba(0,0,0,.16) 1px,transparent 1px,transparent 3px);opacity:0;z-index:410}
+    .nm-view.archive .nm-scan{opacity:.45}
+    .nm-hud-tl{position:absolute;top:8px;left:8px;background:rgba(12,16,18,.84);border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:3px 7px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:#e2e8f0;backdrop-filter:blur(4px);z-index:420;pointer-events:none}
+    .nm-hud-tr{position:absolute;top:8px;right:8px;background:rgba(12,16,18,.84);border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:3px 7px;font-size:9.5px;font-weight:700;color:#cbd5e1;text-align:center;z-index:420;pointer-events:none;line-height:1.15}
+    .nm-hud-bl{position:absolute;bottom:8px;left:8px;background:rgba(12,16,18,.84);border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:2px 7px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:#cbd5e1;z-index:420;pointer-events:none}
     .nm-scale{display:inline-block;width:36px;height:4px;border-left:1.5px solid #e2e8f0;border-right:1.5px solid #e2e8f0;border-bottom:1.5px solid #e2e8f0;margin-right:5px;vertical-align:middle}
-    .nm-arch-stamp{position:absolute;bottom:8px;right:8px;background:rgba(82,65,43,.9);border:1px solid #d4a359;color:#fef3c7;font-family:ui-monospace,monospace;font-size:10px;font-weight:700;padding:2px 7px;border-radius:5px;z-index:3}
+    .nm-arch-stamp{position:absolute;bottom:8px;right:8px;background:rgba(82,65,43,.92);border:1px solid #d4a359;color:#fef3c7;font-family:ui-monospace,monospace;font-size:10px;font-weight:700;padding:2px 7px;border-radius:5px;z-index:425;pointer-events:none}
     .nm-slabel{position:absolute;transform:translate(-50%,-50%);font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:4px;pointer-events:none;white-space:nowrap;z-index:2}
     .nm-slabel.hwy{background:#fef3c7;color:#92400e;border:1px solid #d97706}
     .nm-slabel.road{background:rgba(255,255,255,.88);color:#334155;border:1px solid #cbd5e1}
     .nm-slabel.water{background:transparent;color:#3b82f6;font-style:italic;text-shadow:0 1px 2px rgba(255,255,255,.8)}
     .nm-view:not(.road) .nm-slabel.road{background:rgba(15,20,24,.78);color:#cbd5e1;border-color:rgba(255,255,255,.16)}
     .nm-view:not(.road) .nm-slabel.water{color:#7dd3fc;text-shadow:0 1px 3px rgba(0,0,0,.9)}
-    .nm-user{position:absolute;width:12px;height:12px;border-radius:50%;background:#2563eb;border:2.5px solid #fff;transform:translate(-50%,-50%);animation:nmPulse 2s infinite;z-index:5}
-    .nm-user.drift{animation:none;box-shadow:0 0 0 15px rgba(251,146,60,.22);border-color:#fed7aa;background:#fb923c}
-    .nm-pin{position:absolute;transform:translate(-50%,-50%);cursor:pointer;z-index:6;display:flex;flex-direction:column;align-items:center}
-    .nm-pin-ico{font-size:15px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.65));transition:transform .15s}
-    .nm-pin.sel .nm-pin-ico{transform:scale(1.28)}
-    .nm-pin-ring{position:absolute;width:26px;height:26px;border-radius:50%;border:2px solid #f59e0b;top:50%;left:50%;transform:translate(-50%,-50%);display:none}
-    .nm-pin.sel .nm-pin-ring{display:block}
-    .nm-lost{position:absolute;inset:0;background:rgba(10,12,14,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;z-index:7;color:#fca5a5}
+    .nm-user{width:14px;height:14px;border-radius:50%;background:#2563eb;border:2.5px solid #fff;animation:nmPulse 2s infinite;box-sizing:border-box}
+    .nm-user.abs{position:absolute;transform:translate(-50%,-50%);z-index:5}
+    .nm-user.drift{animation:none;box-shadow:0 0 0 16px rgba(251,146,60,.26);border-color:#fed7aa;background:#fb923c}
+    .nm-pin-wrap{position:relative;display:flex;align-items:center;justify-content:center;width:28px;height:28px;cursor:pointer}
+    .nm-pin-ico{font-size:17px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.85));transition:transform .15s;line-height:1}
+    .nm-pin-wrap.sel .nm-pin-ico{transform:scale(1.28)}
+    .nm-pin-ring{position:absolute;width:28px;height:28px;border-radius:50%;border:2px solid #f59e0b;background:rgba(245,158,11,.16);display:none;box-sizing:border-box}
+    .nm-pin-wrap.sel .nm-pin-ring{display:block}
+    .nm-pin{position:absolute;transform:translate(-50%,-50%);cursor:pointer;z-index:6}
+    .nm-lost{position:absolute;inset:0;background:rgba(10,12,14,.86);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;z-index:430;color:#fca5a5}
     .nm-body{padding:11px 12px}
     .nm-title{font-size:14px;font-weight:700;color:#f1f5f3;margin:0 0 3px}
     .nm-coords{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#8fa39b;margin-bottom:8px}
@@ -79,8 +192,18 @@
     .nm-pcard{background:#171e22;border:1px solid #253036;border-radius:10px;padding:7px 10px;cursor:pointer;transition:border-color .15s}
     .nm-pcard.sel{border-color:#f59e0b;background:#1e2426}
     .nm-phead{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#edf4f0}
-    .nm-pdist{font-family:ui-monospace,monospace;font-size:10.5px;color:#8fa39b;font-weight:600}
+    .nm-pdist{font-family:ui-monospace,monospace;font-size:10.5px;color:#8fa39b;font-weight:600;white-space:nowrap}
     .nm-pnote{font-size:11.5px;color:#9eb0a8;margin-top:2px}
+    /* Leaflet dark glass overrides */
+    #north-map-root .leaflet-control-zoom{border:1px solid rgba(255,255,255,.16)!important;box-shadow:0 4px 12px rgba(0,0,0,.4)!important;margin-top:38px!important;margin-left:8px!important}
+    #north-map-root .leaflet-control-zoom a{background:rgba(12,16,18,.84)!important;color:#e2e8f0!important;border-bottom:1px solid rgba(255,255,255,.12)!important;width:24px!important;height:24px!important;line-height:24px!important;font-size:14px!important}
+    #north-map-root .leaflet-control-zoom a:hover{background:#243038!important}
+    #north-map-root .leaflet-control-scale-line{background:rgba(12,16,18,.82)!important;color:#e2e8f0!important;border-color:#cbd5e1!important;font-family:ui-monospace,monospace!important;font-size:9.5px!important;padding:1px 5px!important}
+    #north-map-root .leaflet-control-attribution{background:rgba(12,16,18,.65)!important;color:#94a3b8!important;font-size:8.5px!important;padding:0 4px!important}
+    #north-map-root .leaflet-control-attribution a{color:#94a3b8!important}
+    #north-map-root .leaflet-popup-content-wrapper{background:#151c20;color:#e5ece8;border:1px solid #303d45;border-radius:10px;font-size:11.5px}
+    #north-map-root .leaflet-popup-tip{background:#151c20}
+    .nm-div-icon{background:transparent!important;border:none!important}
   `;
   root.innerHTML = "";
   root.appendChild(style);
@@ -90,94 +213,189 @@
     : (M.biome === "urban" ? "road" : "satellite");
   let isArchive = false;
   let selectedPin = -1;
+  let useRealMap = false;
+  let lMap = null;
+  let tileGroups = {};
+  let activeTileGroup = null;
+  let overlayGroup = null;
+  let pinMarkersLeaflet = [];
+  let userLatLng = resolvePoint(M.userPos);
+  const pins = Array.isArray(M.pins) ? M.pins : [];
+  const pinLatLngs = pins.map((p) => resolvePoint(p));
+  const hasArchive = Boolean(M.archiveYear && M.archiveNote);
 
-  const pt = (p) => `${(Number(p[0]) || 0) * 4},${(Number(p[1]) || 0) * 2.45}`;
-  const polyLine = (arr) => (Array.isArray(arr) && arr.length > 1 ? arr.map(pt).join(" ") : "");
+  const shell = document.createElement("div");
+  shell.className = "nm-shell";
+  root.appendChild(shell);
 
-  function buildTerrainSvg() {
+  // Build persistent DOM skeleton so Leaflet map survives toolbar/pin clicks without flashing
+  const roadBtnLabel = isBunkerMode ? "📐 Sơ đồ" : "🛣️ Bản đồ";
+  shell.innerHTML = `
+    <div class="nm-head">
+      <div class="nm-brand" data-role="brand">🛰️ GOOGLE EARTH / TOPO</div>
+      <div class="nm-sig">${sig.icon} ${esc(sig.label)}</div>
+    </div>
+    <div class="nm-toolbar" data-role="toolbar">
+      <button class="nm-tbtn road" data-layer="road">${roadBtnLabel}</button>
+      <button class="nm-tbtn" data-layer="satellite">🛰️ Vệ tinh</button>
+      <button class="nm-tbtn" data-layer="topo">🗺️ Địa hình</button>
+      ${hasArchive ? `<button class="nm-tbtn arch" data-archive="1">🕒 Ảnh ${esc(M.archiveYear)}</button>` : ""}
+      ${!isBunkerMode ? `<button class="nm-tbtn recenter" data-recenter="1" title="Về vị trí trung tâm">🎯</button>` : ""}
+    </div>
+    <div class="nm-view" data-role="view">
+      <div class="nm-leaflet" data-role="leaflet" style="display:none"></div>
+      <div data-role="svgwrap" style="position:absolute;inset:0"></div>
+      <div class="nm-scan"></div>
+      <div class="nm-hud-tl" data-role="coordhud">${esc(M.coords || `${CENTER[0].toFixed(4)}°, ${CENTER[1].toFixed(4)}°`)}${M.elev ? ` • ${esc(M.elev)}` : ""}</div>
+      <div class="nm-hud-tr">▲<br>N</div>
+      <div class="nm-hud-bl" data-role="svgscale"><span class="nm-scale"></span>${esc(M.scale || "500m")}</div>
+      <div class="nm-arch-stamp" data-role="archstamp" style="display:none">ARCHIVE • ${esc(M.archiveYear || "")}</div>
+      <div class="nm-lost" data-role="lostoverlay" style="display:none">
+        <div style="font-size:18px;margin-bottom:4px">🚫</div>
+        <div style="font-weight:700;font-size:12.5px">KHÔNG THỂ ĐỊNH VỊ GPS</div>
+        <div style="font-size:11px;color:#cbd5e1;margin-top:4px">${esc(M.signalText || "Dưới lòng đất hoặc vùng nhiễu từ nặng")}</div>
+      </div>
+    </div>
+    <div class="nm-body">
+      <div class="nm-title">${esc(M.title || "Bản đồ khu vực")}</div>
+      <div class="nm-coords">${esc(M.date || "Dữ liệu bản đồ mới nhất")}</div>
+      ${M.trekInfo ? `<div class="nm-box"><div class="nm-box-lbl">🧭 Lộ trình & Địa hình</div>${esc(M.trekInfo)}</div>` : ""}
+      <div data-role="notebox"></div>
+      <div class="nm-pins" data-role="pinlist"></div>
+    </div>
+  `;
+
+  const elBrand = shell.querySelector('[data-role="brand"]');
+  const elView = shell.querySelector('[data-role="view"]');
+  const elLeaflet = shell.querySelector('[data-role="leaflet"]');
+  const elSvgWrap = shell.querySelector('[data-role="svgwrap"]');
+  const elSvgScale = shell.querySelector('[data-role="svgscale"]');
+  const elArchStamp = shell.querySelector('[data-role="archstamp"]');
+  const elLost = shell.querySelector('[data-role="lostoverlay"]');
+  const elNoteBox = shell.querySelector('[data-role="notebox"]');
+  const elPinList = shell.querySelector('[data-role="pinlist"]');
+
+  function updateToolbarAndMeta() {
+    const isRoad = layer === "road" && !isArchive;
+    const showLost = M.signal === "lost" && !isArchive;
+
+    elBrand.textContent = isBunkerMode
+      ? "📐 SƠ ĐỒ HẦM NGẦM"
+      : (isRoad ? "🗺️ GOOGLE MAPS" : "🛰️ GOOGLE EARTH / TOPO");
+
+    elView.classList.toggle("road", isRoad);
+    elView.classList.toggle("archive", isArchive);
+    elArchStamp.style.display = isArchive ? "block" : "none";
+    elLost.style.display = showLost ? "flex" : "none";
+
+    shell.querySelectorAll("[data-layer]").forEach((btn) => {
+      btn.classList.toggle("active", !isArchive && btn.dataset.layer === layer);
+    });
+    const archBtn = shell.querySelector("[data-archive]");
+    if (archBtn) archBtn.classList.toggle("active", isArchive);
+
+    elNoteBox.innerHTML = isArchive && hasArchive
+      ? `<div class="nm-box arch"><div class="nm-box-lbl">🕒 Ảnh lưu trữ năm ${esc(M.archiveYear)}</div>${esc(M.archiveNote)}</div>`
+      : (M.satNote ? `<div class="nm-box warn"><div class="nm-box-lbl">🛰️ Ghi nhận bản đồ</div>${esc(M.satNote)}</div>` : "");
+
+    elPinList.innerHTML = pins.map((p, i) => {
+      const distText = p.dist || (userLatLng && pinLatLngs[i] ? fmtDist(haversineKm(userLatLng, pinLatLngs[i])) : "");
+      return `<div class="nm-pcard ${selectedPin === i ? "sel" : ""}" data-pin="${i}">
+        <div class="nm-phead">
+          <span>${esc(p.icon || "📍")} ${esc(p.name)} ${p.type ? `<span style="color:#8fa39b;font-weight:500">• ${esc(p.type)}</span>` : ""}</span>
+          ${distText ? `<span class="nm-pdist">${esc(distText)}</span>` : ""}
+        </div>
+        ${p.note ? `<div class="nm-pnote">${esc(p.note)}</div>` : ""}
+      </div>`;
+    }).join("");
+  }
+
+  // ==================== FALLBACK / BUNKER SVG RENDERER ====================
+  const ptSvg = (p) => `${numOr(p[0], 0) * 4.6},${numOr(p[1], 0) * 2.85}`;
+  const polyLineSvg = (arr) => (Array.isArray(arr) && arr.length > 1 ? arr.map(ptSvg).join(" ") : "");
+
+  function renderSvgFallback() {
+    elLeaflet.style.display = "none";
+    elSvgWrap.style.display = "block";
+    elSvgScale.style.display = "block";
+
     const isRoad = layer === "road" && !isArchive;
     const isTopo = layer === "topo" && !isArchive;
-    const isBunker = M.biome === "bunker" || M.mode === "bunker";
+    const showLost = M.signal === "lost" && !isArchive;
     let bgLayer = "";
 
-    if (isBunker && !isArchive) {
+    if (isBunkerMode && !isArchive) {
       bgLayer = `
-        <rect width="400" height="245" fill="${isRoad ? "#141b24" : "#0f1215"}"/>
+        <rect width="460" height="285" fill="${isRoad ? "#141b24" : "#0f1215"}"/>
         <g stroke="${isRoad ? "rgba(96,165,250,.18)" : "rgba(220,160,90,.16)"}" stroke-width="1" fill="none">
-          ${Array.from({ length: 13 }, (_, i) => `<line x1="${i * 32}" y1="0" x2="${i * 32}" y2="245"/>`).join("")}
-          ${Array.from({ length: 8 }, (_, i) => `<line x1="0" y1="${i * 32}" x2="400" y2="${i * 32}"/>`).join("")}
+          ${Array.from({ length: 15 }, (_, i) => `<line x1="${i * 32}" y1="0" x2="${i * 32}" y2="285"/>`).join("")}
+          ${Array.from({ length: 10 }, (_, i) => `<line x1="0" y1="${i * 32}" x2="460" y2="${i * 32}"/>`).join("")}
         </g>
         <g stroke="${isRoad ? "#60a5fa" : "#525d69"}" stroke-width="2" fill="${isRoad ? "#1b2635" : "#171b20"}">
-          <rect x="46" y="34" width="110" height="62" rx="2"/>
-          <rect x="156" y="54" width="104" height="22"/>
-          <rect x="260" y="28" width="94" height="84" rx="2"/>
-          <rect x="184" y="76" width="28" height="122"/>
-          <rect x="120" y="156" width="160" height="50" rx="2"/>
+          <rect x="52" y="38" width="128" height="72" rx="2"/>
+          <rect x="180" y="62" width="118" height="26"/>
+          <rect x="298" y="32" width="110" height="96" rx="2"/>
+          <rect x="212" y="88" width="32" height="142"/>
+          <rect x="138" y="182" width="184" height="58" rx="2"/>
         </g>`;
     } else if (isRoad) {
-      // GOOGLE MAPS STANDARD STREET / HIGHWAY VIEW
       if (M.biome === "urban") {
         bgLayer = `
-          <rect width="400" height="245" fill="#eaedf0"/>
-          <rect x="22" y="20" width="84" height="56" rx="6" fill="#d3e9d4"/>
-          <rect x="285" y="148" width="92" height="72" rx="8" fill="#d3e9d4"/>
-          <path d="M-10,215 Q110,198 205,222 T410,206 L410,250 L-10,250 Z" fill="#b7daf5"/>
+          <rect width="460" height="285" fill="#eaedf0"/>
+          <rect x="24" y="22" width="96" height="64" rx="6" fill="#d3e9d4"/>
+          <rect x="328" y="172" width="106" height="84" rx="8" fill="#d3e9d4"/>
+          <path d="M-10,248 Q125,228 235,256 T470,238 L470,290 L-10,290 Z" fill="#b7daf5"/>
           <g fill="#dfe4e8">
-            <rect x="122" y="24" width="44" height="30" rx="2"/><rect x="178" y="24" width="52" height="30" rx="2"/>
-            <rect x="246" y="24" width="58" height="38" rx="2"/><rect x="122" y="72" width="60" height="36" rx="2"/>
-            <rect x="198" y="72" width="48" height="36" rx="2"/><rect x="34" y="102" width="68" height="34" rx="2"/>
-            <rect x="122" y="128" width="52" height="44" rx="2"/><rect x="194" y="128" width="72" height="38" rx="2"/>
+            <rect x="140" y="28" width="52" height="35" rx="2"/><rect x="205" y="28" width="60" height="35" rx="2"/>
+            <rect x="282" y="28" width="68" height="44" rx="2"/><rect x="140" y="84" width="68" height="42" rx="2"/>
+            <rect x="228" y="84" width="56" height="42" rx="2"/><rect x="40" y="118" width="78" height="40" rx="2"/>
+            <rect x="140" y="148" width="60" height="50" rx="2"/><rect x="224" y="148" width="84" height="44" rx="2"/>
           </g>
-          <g stroke="#ffffff" stroke-width="5" fill="none">
-            <line x1="0" y1="62" x2="400" y2="62"/><line x1="0" y1="118" x2="400" y2="118"/>
-            <line x1="0" y1="182" x2="400" y2="182"/><line x1="112" y1="0" x2="112" y2="245"/>
-            <line x1="188" y1="0" x2="188" y2="245"/><line x1="274" y1="0" x2="274" y2="245"/>
+          <g stroke="#ffffff" stroke-width="5.5" fill="none">
+            <line x1="0" y1="72" x2="460" y2="72"/><line x1="0" y1="136" x2="460" y2="136"/>
+            <line x1="0" y1="212" x2="460" y2="212"/><line x1="128" y1="0" x2="128" y2="285"/>
+            <line x1="216" y1="0" x2="216" y2="285"/><line x1="315" y1="0" x2="315" y2="285"/>
           </g>
-          <path d="M-10,152 C95,146 190,126 410,92" fill="none" stroke="#d97706" stroke-width="8"/>
-          <path d="M-10,152 C95,146 190,126 410,92" fill="none" stroke="#fde68a" stroke-width="5.5"/>`;
+          <path d="M-10,176 C110,168 220,145 470,106" fill="none" stroke="#d97706" stroke-width="8.5"/>
+          <path d="M-10,176 C110,168 220,145 470,106" fill="none" stroke="#fde68a" stroke-width="5.8"/>`;
       } else {
         const land = M.biome === "winter" ? "#e8eef2" : "#e6ece4";
         const woods = M.biome === "winter" ? "#d5e0e8" : "#cde3cb";
         bgLayer = `
-          <rect width="400" height="245" fill="${land}"/>
-          <path d="M-10,245 L-10,148 Q75,130 130,170 T275,158 T410,185 L410,245 Z" fill="${woods}"/>
-          <path d="M165,-10 Q215,58 290,50 T410,115 L410,-10 Z" fill="${woods}"/>
-          <path d="M-10,128 C72,114 114,152 184,126 C255,100 315,172 410,154 L410,174 C312,190 252,120 184,144 C112,168 68,132 -10,144 Z" fill="#b7daf5"/>
-          <path d="M-10,226 C75,205 135,195 215,172 C295,148 345,126 410,118" fill="none" stroke="#d97706" stroke-width="6.5"/>
-          <path d="M-10,226 C75,205 135,195 215,172 C295,148 345,126 410,118" fill="none" stroke="#fde68a" stroke-width="4.2"/>
-          <path d="M92,198 Q128,162 152,146" fill="none" stroke="#ffffff" stroke-width="3"/>`;
+          <rect width="460" height="285" fill="${land}"/>
+          <path d="M-10,285 L-10,172 Q86,152 150,198 T316,184 T470,215 L470,285 Z" fill="${woods}"/>
+          <path d="M190,-10 Q248,68 334,58 T470,134 L470,-10 Z" fill="${woods}"/>
+          <path d="M-10,148 C82,132 132,176 212,146 C294,116 362,200 470,178 L470,202 C360,220 290,140 212,168 C130,196 78,154 -10,168 Z" fill="#b7daf5"/>
+          <path d="M-10,262 C86,238 156,226 248,200 C340,172 398,146 470,136" fill="none" stroke="#d97706" stroke-width="7"/>
+          <path d="M-10,262 C86,238 156,226 248,200 C340,172 398,146 470,136" fill="none" stroke="#fde68a" stroke-width="4.5"/>`;
       }
     } else if (isTopo) {
       bgLayer = `
-        <rect width="400" height="245" fill="#18201b"/>
+        <rect width="460" height="285" fill="#18201b"/>
         <g stroke="rgba(165,190,155,.12)" stroke-width="1">
-          ${Array.from({ length: 10 }, (_, i) => `<line x1="${i * 44}" y1="0" x2="${i * 44}" y2="245"/>`).join("")}
-          ${Array.from({ length: 6 }, (_, i) => `<line x1="0" y1="${i * 44}" x2="400" y2="${i * 44}"/>`).join("")}
+          ${Array.from({ length: 12 }, (_, i) => `<line x1="${i * 44}" y1="0" x2="${i * 44}" y2="285"/>`).join("")}
+          ${Array.from({ length: 8 }, (_, i) => `<line x1="0" y1="${i * 44}" x2="460" y2="${i * 44}"/>`).join("")}
         </g>
-        <g fill="none" stroke="#536b52" stroke-width="1.1" opacity=".82">
-          <ellipse cx="290" cy="82" rx="110" ry="62"/><ellipse cx="290" cy="82" rx="82" ry="44"/>
-          <ellipse cx="290" cy="82" rx="54" ry="27"/><ellipse cx="290" cy="82" rx="26" ry="13"/>
-          <ellipse cx="95" cy="185" rx="96" ry="52"/><ellipse cx="95" cy="185" rx="64" ry="34"/>
-          <ellipse cx="95" cy="185" rx="34" ry="17"/>
-        </g>
-        <path d="M-10,130 C75,115 115,155 185,128 C255,100 315,175 410,160" fill="none" stroke="#3b6e8c" stroke-width="4" opacity=".65"/>`;
+        <g fill="none" stroke="#536b52" stroke-width="1.2" opacity=".82">
+          <ellipse cx="334" cy="95" rx="124" ry="72"/><ellipse cx="334" cy="95" rx="92" ry="50"/>
+          <ellipse cx="334" cy="95" rx="60" ry="32"/><ellipse cx="334" cy="95" rx="28" ry="15"/>
+          <ellipse cx="110" cy="215" rx="110" ry="60"/><ellipse cx="110" cy="215" rx="74" ry="40"/>
+        </g>`;
     } else {
       bgLayer = `
-        <rect width="400" height="245" fill="${B.base}"/>
-        <path d="M-10,245 L-10,155 Q70,135 125,175 T265,165 T410,190 L410,245 Z" fill="${B.patch1}" opacity=".85"/>
-        <path d="M180,-10 Q220,55 285,48 T410,105 L410,-10 Z" fill="${B.patch2}" opacity=".85"/>
-        <path d="M-10,55 Q58,32 105,68 T215,44 Q165,-5 80,-10 L-10,-10 Z" fill="${B.patch1}" opacity=".65"/>
-        <path d="M-10,128 C70,114 112,150 182,126 C255,100 315,170 410,154 L410,170 C312,186 252,118 184,142 C110,166 68,130 -10,142 Z" fill="${B.water}" opacity=".9"/>
-        <ellipse cx="320" cy="62" rx="52" ry="28" fill="${B.rock}" opacity=".35"/>
+        <rect width="460" height="285" fill="${B.base}"/>
+        <path d="M-10,285 L-10,180 Q80,156 144,202 T304,192 T470,220 L470,285 Z" fill="${B.patch1}" opacity=".85"/>
+        <path d="M208,-10 Q254,64 328,56 T470,122 L470,-10 Z" fill="${B.patch2}" opacity=".85"/>
+        <path d="M-10,148 C80,132 130,174 210,146 C294,116 362,198 470,178 L470,198 C360,216 290,138 212,165 C128,194 78,152 -10,165 Z" fill="${B.water}" opacity=".9"/>
         <g stroke="${B.grid}" stroke-width="1">
-          ${Array.from({ length: 10 }, (_, i) => `<line x1="${i * 44}" y1="0" x2="${i * 44}" y2="245"/>`).join("")}
-          ${Array.from({ length: 6 }, (_, i) => `<line x1="0" y1="${i * 44}" x2="400" y2="${i * 44}"/>`).join("")}
+          ${Array.from({ length: 12 }, (_, i) => `<line x1="${i * 44}" y1="0" x2="${i * 44}" y2="285"/>`).join("")}
+          ${Array.from({ length: 8 }, (_, i) => `<line x1="0" y1="${i * 44}" x2="460" y2="${i * 44}"/>`).join("")}
         </g>`;
     }
 
-    const solidPts = polyLine(M.trail && M.trail.solid);
-    const dashedPts = polyLine(M.trail && M.trail.dashed);
-    const walkedPts = polyLine(M.trail && M.trail.walked);
+    const solidPts = polyLineSvg(M.trail && M.trail.solid);
+    const dashedPts = polyLineSvg(M.trail && M.trail.dashed);
+    const walkedPts = polyLineSvg(M.trail && M.trail.walked);
     const trailLayer = `
       ${solidPts ? `<polyline points="${solidPts}" fill="none" stroke="${isRoad ? "#64748b" : "#d4a359"}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>` : ""}
       ${dashedPts ? `<polyline points="${dashedPts}" fill="none" stroke="${isRoad ? "#dc2626" : "#f87171"}" stroke-width="2" stroke-dasharray="5,5" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>` : ""}
@@ -186,130 +404,277 @@
     let anomLayer = "";
     const A = M.anomaly;
     if (A && A.type && A.type !== "none") {
-      const ax = (Number(A.x) || 65) * 4;
-      const ay = (Number(A.y) || 35) * 2.45;
-      const ar = Number(A.r) || 12;
+      const ax = numOr(A.x, 65) * 4.6;
+      const ay = numOr(A.y, 35) * 2.85;
+      const ar = numOr(A.r, 14);
       const fade = isArchive ? 'opacity=".38" stroke-dasharray="3,3"' : "";
       const strokeMain = isRoad ? "#b91c1c" : "#e2e8f0";
       if (A.type === "circle") {
         anomLayer = `<g ${fade}>
           <circle cx="${ax}" cy="${ay}" r="${ar}" fill="${isRoad ? "rgba(185,28,28,.12)" : "rgba(226,232,228,.22)"}" stroke="${strokeMain}" stroke-width="1.6"/>
-          <circle cx="${ax}" cy="${ay}" r="${Math.max(3, ar * .45)}" fill="none" stroke="#f59e0b" stroke-width="1" stroke-dasharray="2,2"/>
+          <circle cx="${ax}" cy="${ay}" r="${Math.max(3, ar * 0.45)}" fill="none" stroke="#f59e0b" stroke-width="1" stroke-dasharray="2,2"/>
         </g>`;
       } else if (A.type === "square") {
-        anomLayer = `<g ${fade}>
-          <rect x="${ax - ar}" y="${ay - ar * .75}" width="${ar * 2}" height="${ar * 1.5}" fill="${isRoad ? "rgba(100,116,139,.25)" : "rgba(203,213,225,.22)"}" stroke="${strokeMain}" stroke-width="1.6"/>
-        </g>`;
+        anomLayer = `<g ${fade}><rect x="${ax - ar}" y="${ay - ar * 0.75}" width="${ar * 2}" height="${ar * 1.5}" fill="${isRoad ? "rgba(100,116,139,.25)" : "rgba(203,213,225,.22)"}" stroke="${strokeMain}" stroke-width="1.6"/></g>`;
       } else if (A.type === "shaft") {
-        anomLayer = `<g ${fade}>
-          <rect x="${ax - ar}" y="${ay - ar}" width="${ar * 2}" height="${ar * 2}" fill="#070809" stroke="#f87171" stroke-width="1.6"/>
-          <line x1="${ax - ar}" y1="${ay - ar}" x2="${ax + ar}" y2="${ay + ar}" stroke="#f87171" stroke-width="1" opacity=".7"/>
-          <line x1="${ax + ar}" y1="${ay - ar}" x2="${ax - ar}" y2="${ay + ar}" stroke="#f87171" stroke-width="1" opacity=".7"/>
-        </g>`;
+        anomLayer = `<g ${fade}><rect x="${ax - ar}" y="${ay - ar}" width="${ar * 2}" height="${ar * 2}" fill="#070809" stroke="#f87171" stroke-width="1.6"/><line x1="${ax - ar}" y1="${ay - ar}" x2="${ax + ar}" y2="${ay + ar}" stroke="#f87171" stroke-width="1" opacity=".7"/><line x1="${ax + ar}" y1="${ay - ar}" x2="${ax - ar}" y2="${ay + ar}" stroke="#f87171" stroke-width="1" opacity=".7"/></g>`;
       } else if (A.type === "glitch") {
-        anomLayer = `<g ${fade}>
-          <rect x="${ax - ar * 1.4}" y="${ay - ar}" width="${ar * 2.8}" height="${ar * 2}" fill="rgba(239,68,68,.18)" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3"/>
-          <line x1="${ax - ar * 1.4}" y1="${ay - 2}" x2="${ax + ar * 1.4}" y2="${ay - 2}" stroke="#fca5a5" stroke-width="1.4" opacity=".75"/>
-          <line x1="${ax - ar * 1.2}" y1="${ay + 4}" x2="${ax + ar * 1.2}" y2="${ay + 4}" stroke="#fca5a5" stroke-width="1" opacity=".55"/>
-        </g>`;
+        anomLayer = `<g ${fade}><rect x="${ax - ar * 1.4}" y="${ay - ar}" width="${ar * 2.8}" height="${ar * 2}" fill="rgba(239,68,68,.18)" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3"/></g>`;
       }
     }
 
-    return `<svg class="nm-svg" viewBox="0 0 400 245" preserveAspectRatio="none">${bgLayer}${trailLayer}${anomLayer}</svg>`;
-  }
-
-  const shell = document.createElement("div");
-  shell.className = "nm-shell";
-  root.appendChild(shell);
-
-  function render() {
-    const pins = Array.isArray(M.pins) ? M.pins : [];
     const labels = Array.isArray(M.streetLabels) ? M.streetLabels : [];
-    const showLost = M.signal === "lost" && !isArchive;
-    const hasArchive = Boolean(M.archiveYear && M.archiveNote);
-    const isRoad = layer === "road" && !isArchive;
-
     const labelHtml = !showLost
-      ? labels.map((l) => `<div class="nm-slabel ${esc(l.kind || "road")}" style="left:${Number(l.x) || 50}%;top:${Number(l.y) || 50}%">${esc(l.text)}</div>`).join("")
+      ? labels.map((l) => `<div class="nm-slabel ${esc(l.kind || "road")}" style="left:${numOr(l.x, 50)}%;top:${numOr(l.y, 50)}%">${esc(l.text)}</div>`).join("")
       : "";
-
     const userDot = !showLost && !isArchive && M.userPos
-      ? `<div class="nm-user ${M.signal === "drift" ? "drift" : ""}" style="left:${Number(M.userPos.x) || 50}%;top:${Number(M.userPos.y) || 50}%" title="${esc(M.userPos.label || "Bạn đang ở đây")}"></div>`
+      ? `<div class="nm-user abs ${M.signal === "drift" ? "drift" : ""}" style="left:${numOr(M.userPos.x, 50)}%;top:${numOr(M.userPos.y, 50)}%" title="${esc(M.userPos.label || "Bạn đang ở đây")}"></div>`
       : "";
-
     const pinMarkers = !showLost
       ? pins.map((p, i) => `
-          <div class="nm-pin ${selectedPin === i ? "sel" : ""}" data-pin="${i}" style="left:${Number(p.x) || 50}%;top:${Number(p.y) || 50}%" title="${esc(p.name)}">
-            <div class="nm-pin-ring"></div>
-            <span class="nm-pin-ico">${esc(p.icon || "📍")}</span>
+          <div class="nm-pin" data-pin="${i}" style="left:${numOr(p.x, 50)}%;top:${numOr(p.y, 50)}%" title="${esc(p.name)}">
+            <div class="nm-pin-wrap ${selectedPin === i ? "sel" : ""}"><div class="nm-pin-ring"></div><span class="nm-pin-ico">${esc(p.icon || "📍")}</span></div>
           </div>`).join("")
       : "";
 
-    const lostOverlay = showLost
-      ? `<div class="nm-lost">
-           <div style="font-size:18px;margin-bottom:4px">🚫</div>
-           <div style="font-weight:700;font-size:12.5px">KHÔNG THỂ ĐỊNH VỊ GPS</div>
-           <div style="font-size:11px;color:#cbd5e1;margin-top:4px">${esc(M.signalText || "Dưới lòng đất hoặc vùng nhiễu từ nặng")}</div>
-         </div>`
-      : "";
+    elSvgWrap.innerHTML = `<svg class="nm-svg" viewBox="0 0 460 285" preserveAspectRatio="xMidYMid slice">${bgLayer}${trailLayer}${anomLayer}</svg>${labelHtml}${userDot}${pinMarkers}`;
+  }
 
-    const pinList = pins.map((p, i) => `
-      <div class="nm-pcard ${selectedPin === i ? "sel" : ""}" data-pin="${i}">
-        <div class="nm-phead">
-          <span>${esc(p.icon || "📍")} ${esc(p.name)} ${p.type ? `<span style="color:#8fa39b;font-weight:500">• ${esc(p.type)}</span>` : ""}</span>
-          ${p.dist ? `<span class="nm-pdist">${esc(p.dist)}</span>` : ""}
-        </div>
-        ${p.note ? `<div class="nm-pnote">${esc(p.note)}</div>` : ""}
-      </div>`).join("");
+  // ==================== REAL LEAFLET MAP ENGINE ====================
+  function applyLeafletLayer() {
+    if (!lMap || !window.L) return;
+    if (activeTileGroup) lMap.removeLayer(activeTileGroup);
+    const key = isArchive ? "archive" : layer;
+    activeTileGroup = tileGroups[key] || tileGroups.satellite;
+    activeTileGroup.addTo(lMap);
+    drawLeafletOverlays();
+  }
 
-    const activeNoteBox = isArchive && hasArchive
-      ? `<div class="nm-box arch"><div class="nm-box-lbl">🕒 Ảnh lưu trữ năm ${esc(M.archiveYear)}</div>${esc(M.archiveNote)}</div>`
-      : (M.satNote ? `<div class="nm-box warn"><div class="nm-box-lbl">🛰️ Ghi nhận bản đồ</div>${esc(M.satNote)}</div>` : "");
+  function drawLeafletOverlays() {
+    if (!lMap || !window.L || !overlayGroup) return;
+    const L = window.L;
+    overlayGroup.clearLayers();
+    pinMarkersLeaflet = [];
+    const isRoad = layer === "road" && !isArchive;
 
-    const roadBtnLabel = M.biome === "bunker" ? "📐 Sơ đồ" : "🛣️ Bản đồ";
+    // 1. Trails
+    const drawTrail = (pts, opts) => {
+      if (!Array.isArray(pts) || pts.length < 2) return;
+      const resolved = pts.map(resolvePoint).filter(Boolean);
+      if (resolved.length >= 2) L.polyline(resolved, opts).addTo(overlayGroup);
+    };
+    if (M.trail) {
+      drawTrail(M.trail.solid, { color: isRoad ? "#475569" : "#f59e0b", weight: 3.2, opacity: 0.9 });
+      drawTrail(M.trail.dashed, { color: "#ef4444", weight: 2.5, dashArray: "6,6", opacity: 0.92 });
+      drawTrail(M.trail.walked, { color: "#38bdf8", weight: 3.8, opacity: 0.96 });
+    }
 
-    shell.innerHTML = `
-      <div class="nm-head">
-        <div class="nm-brand">${isRoad ? "🗺️ GOOGLE MAPS" : "🛰️ GOOGLE EARTH / TOPO"}</div>
-        <div class="nm-sig">${sig.icon} ${esc(sig.label)}</div>
-      </div>
-      <div class="nm-toolbar">
-        <button class="nm-tbtn road ${isRoad ? "active" : ""}" data-layer="road">${roadBtnLabel}</button>
-        <button class="nm-tbtn ${!isArchive && layer === "satellite" ? "active" : ""}" data-layer="satellite">🛰️ Vệ tinh</button>
-        <button class="nm-tbtn ${!isArchive && layer === "topo" ? "active" : ""}" data-layer="topo">🗺️ Địa hình</button>
-        ${hasArchive ? `<button class="nm-tbtn arch ${isArchive ? "active" : ""}" data-archive="1">🕒 Ảnh ${esc(M.archiveYear)}</button>` : ""}
-      </div>
-      <div class="nm-view ${isRoad ? "road" : ""} ${isArchive ? "archive" : ""}">
-        ${buildTerrainSvg()}
-        <div class="nm-scan"></div>
-        ${labelHtml}
-        <div class="nm-hud-tl">${esc(M.coords || "---")} ${M.elev ? `• ${esc(M.elev)}` : ""}</div>
-        <div class="nm-hud-tr">▲<br>N</div>
-        <div class="nm-hud-bl"><span class="nm-scale"></span>${esc(M.scale || "500m")}</div>
-        ${isArchive ? `<div class="nm-arch-stamp">ARCHIVE • ${esc(M.archiveYear)}</div>` : ""}
-        ${userDot}${pinMarkers}${lostOverlay}
-      </div>
-      <div class="nm-body">
-        <div class="nm-title">${esc(M.title || "Bản đồ khu vực")}</div>
-        <div class="nm-coords">${esc(M.date || "Dữ liệu bản đồ mới nhất")}</div>
-        ${M.trekInfo ? `<div class="nm-box"><div class="nm-box-lbl">🧭 Lộ trình & Địa hình</div>${esc(M.trekInfo)}</div>` : ""}
-        ${activeNoteBox}
-        ${pinList ? `<div class="nm-pins">${pinList}</div>` : ""}
-      </div>`;
+    // 2. Anomaly
+    const A = M.anomaly;
+    if (A && A.type && A.type !== "none") {
+      const aLL = resolvePoint(A);
+      if (aLL) {
+        const radiusM = numOr(A.radiusM, numOr(A.r, 12) * 4);
+        const dash = isArchive ? "4,4" : null;
+        const op = isArchive ? 0.45 : 0.85;
+        if (A.type === "circle") {
+          L.circle(aLL, { radius: radiusM, color: isRoad ? "#dc2626" : "#f8fafc", weight: 2, dashArray: dash, fillColor: "#f59e0b", fillOpacity: 0.16, opacity: op }).addTo(overlayGroup);
+        } else {
+          const dLat = radiusM / 111320;
+          const dLng = radiusM / (111320 * Math.max(0.2, Math.cos((aLL[0] * Math.PI) / 180)));
+          const color = A.type === "square" ? (isRoad ? "#475569" : "#e2e8f0") : "#ef4444";
+          L.rectangle([[aLL[0] - dLat, aLL[1] - dLng], [aLL[0] + dLat, aLL[1] + dLng]], {
+            color, weight: 2, dashArray: A.type === "glitch" ? "5,4" : dash,
+            fillColor: A.type === "shaft" ? "#050708" : color,
+            fillOpacity: A.type === "shaft" ? 0.72 : 0.22, opacity: op
+          }).addTo(overlayGroup);
+        }
+      }
+    }
+
+    // 3. User live GPS dot
+    if (userLatLng && !isArchive && M.signal !== "lost") {
+      const uIcon = L.divIcon({
+        className: "nm-div-icon",
+        html: `<div class="nm-user ${M.signal === "drift" ? "drift" : ""}" title="${esc((M.userPos && M.userPos.label) || "Bạn đang ở đây")}"></div>`,
+        iconSize: [14, 14],
+        iconAnchor: [7, 7]
+      });
+      L.marker(userLatLng, { icon: uIcon, zIndexOffset: 500 })
+        .bindPopup(`<b>${esc((M.userPos && M.userPos.label) || "Vị trí hiện tại")}</b><br><span style="font-family:monospace">${userLatLng[0].toFixed(5)}°, ${userLatLng[1].toFixed(5)}°</span>`)
+        .addTo(overlayGroup);
+    }
+
+    // 4. Clickable Pins
+    pins.forEach((p, i) => {
+      const pLL = pinLatLngs[i];
+      if (!pLL) return;
+      const pIcon = L.divIcon({
+        className: "nm-div-icon",
+        html: `<div class="nm-pin-wrap ${selectedPin === i ? "sel" : ""}"><div class="nm-pin-ring"></div><span class="nm-pin-ico">${esc(p.icon || "📍")}</span></div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+      const marker = L.marker(pLL, { icon: pIcon, zIndexOffset: selectedPin === i ? 650 : 300 }).addTo(overlayGroup);
+      marker.on("click", () => {
+        selectedPin = selectedPin === i ? -1 : i;
+        updateToolbarAndMeta();
+        drawLeafletOverlays();
+        if (selectedPin >= 0) lMap.panTo(pLL, { animate: true });
+      });
+      pinMarkersLeaflet[i] = marker;
+    });
+  }
+
+  function initLeaflet() {
+    const L = window.L;
+    if (!L) { renderSvgFallback(); return; }
+    useRealMap = true;
+    elSvgWrap.style.display = "none";
+    elSvgScale.style.display = "none";
+    elLeaflet.style.display = "block";
+
+    lMap = L.map(elLeaflet, {
+      center: userLatLng || CENTER,
+      zoom: DEFAULT_ZOOM,
+      zoomControl: true,
+      attributionControl: true
+    });
+
+    L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(lMap);
+
+    // Tile Layer 1: Road (Carto Voyager — clean Google-Maps look, fallback to OSM)
+    const roadTile = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      subdomains: "abcd",
+      maxZoom: 19,
+      attribution: "&copy; OSM &amp; CARTO"
+    });
+    let roadFallbackAdded = false;
+    roadTile.on("tileerror", () => {
+      if (!roadFallbackAdded && tileGroups.road) {
+        roadFallbackAdded = true;
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OSM" }).addTo(tileGroups.road);
+      }
+    });
+    tileGroups.road = L.layerGroup([roadTile]);
+
+    // Tile Layer 2: Real Satellite Hybrid (Esri World Imagery + Real Roads & Place Labels)
+    const satImg = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 18,
+      attribution: "Tiles &copy; Esri"
+    });
+    const satRoads = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 18, opacity: 0.72
+    });
+    const satLabels = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 18, opacity: 0.9
+    });
+    tileGroups.satellite = L.layerGroup([satImg, satRoads, satLabels]);
+
+    // Tile Layer 3: Archive Vintage Satellite (Raw Imagery without modern labels)
+    const archImg = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 18,
+      attribution: "Archive Aerial"
+    });
+    tileGroups.archive = L.layerGroup([archImg]);
+
+    // Tile Layer 4: Real Topographic Contours (OpenTopoMap)
+    const topoImg = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+      maxZoom: 17,
+      attribution: "&copy; OpenTopoMap"
+    });
+    tileGroups.topo = L.layerGroup([topoImg]);
+
+    overlayGroup = L.layerGroup().addTo(lMap);
+    applyLeafletLayer();
+
+    // Auto-fit bounds cleanly if multiple geographic points exist and zoom wasn't rigidly forced
+    const allPts = [];
+    if (userLatLng) allPts.push(userLatLng);
+    pinLatLngs.forEach((p) => { if (p) allPts.push(p); });
+    if (allPts.length >= 2 && M.zoom == null) {
+      lMap.fitBounds(L.latLngBounds(allPts), { padding: [36, 36], maxZoom: M.biome === "urban" ? 16 : 14 });
+    }
+
+    setTimeout(() => { if (lMap) lMap.invalidateSize(); }, 180);
+  }
+
+  function loadLeafletAndStart() {
+    updateToolbarAndMeta();
+    if (isBunkerMode) {
+      renderSvgFallback();
+      return;
+    }
+    if (window.L) {
+      initLeaflet();
+      return;
+    }
+    // Load Leaflet CSS + JS cleanly from jsDelivr with automatic SVG fallback if offline/blocked
+    if (!document.getElementById("nm-leaflet-css")) {
+      const link = document.createElement("link");
+      link.id = "nm-leaflet-css";
+      link.rel = "stylesheet";
+      link.href = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css";
+      document.head.appendChild(link);
+    }
+    let settled = false;
+    const fallbackTimer = setTimeout(() => {
+      if (!settled) { settled = true; renderSvgFallback(); }
+    }, 4500);
+
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js";
+    sc.onload = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallbackTimer);
+      initLeaflet();
+    };
+    sc.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallbackTimer);
+      renderSvgFallback();
+    };
+    document.head.appendChild(sc);
   }
 
   shell.addEventListener("click", (e) => {
     const lb = e.target.closest("[data-layer]");
-    if (lb) { isArchive = false; layer = lb.dataset.layer; render(); return; }
+    if (lb) {
+      isArchive = false;
+      layer = lb.dataset.layer;
+      updateToolbarAndMeta();
+      if (useRealMap) applyLeafletLayer(); else renderSvgFallback();
+      return;
+    }
     const ab = e.target.closest("[data-archive]");
-    if (ab) { isArchive = !isArchive; render(); return; }
+    if (ab) {
+      isArchive = !isArchive;
+      updateToolbarAndMeta();
+      if (useRealMap) applyLeafletLayer(); else renderSvgFallback();
+      return;
+    }
+    const rc = e.target.closest("[data-recenter]");
+    if (rc && useRealMap && lMap) {
+      lMap.setView(userLatLng || CENTER, DEFAULT_ZOOM, { animate: true });
+      return;
+    }
     const pb = e.target.closest("[data-pin]");
     if (pb) {
       const idx = Number(pb.dataset.pin);
       selectedPin = selectedPin === idx ? -1 : idx;
-      render();
+      updateToolbarAndMeta();
+      if (useRealMap) {
+        drawLeafletOverlays();
+        if (selectedPin >= 0 && pinLatLngs[idx] && lMap) {
+          lMap.panTo(pinLatLngs[idx], { animate: true });
+        }
+      } else {
+        renderSvgFallback();
+      }
     }
   });
 
-  render();
+  loadLeafletAndStart();
 })();
