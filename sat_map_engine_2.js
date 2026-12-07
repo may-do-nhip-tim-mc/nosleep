@@ -142,11 +142,11 @@
     #north-map-root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:480px;margin:10px auto;color:#e5ece8;line-height:1.45}
     @keyframes nmPulse{0%{box-shadow:0 0 0 0 rgba(37,99,235,.75)}70%{box-shadow:0 0 0 14px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
     .nm-shell{background:#121619;border:1px solid #283238;border-radius:16px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.5)}
-    .nm-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 13px;background:#181e22;border-bottom:1px solid #283238;font-size:11.5px}
-    .nm-brand{font-weight:700;letter-spacing:.35px;color:#d6e4dc;display:flex;align-items:center;gap:6px}
-    .nm-sig{font-weight:600;color:${sig.color};font-size:11px;white-space:nowrap}
-    .nm-toolbar{display:flex;gap:6px;padding:8px 11px;background:#141a1d;border-bottom:1px solid #242e33;flex-wrap:wrap;align-items:center}
-    .nm-tbtn{border:1px solid #2d3940;background:#1b2328;color:#9fb0aa;border-radius:8px;padding:4px 9px;font-size:11px;font-weight:600;cursor:pointer;transition:all .15s}
+    .nm-head{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 11px;background:#181e22;border-bottom:1px solid #283238;font-size:11px}
+    .nm-brand{font-weight:700;letter-spacing:.3px;color:#d6e4dc;display:flex;align-items:center;gap:5px;white-space:nowrap;flex-shrink:0}
+    .nm-sig{font-weight:600;color:${sig.color};font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .nm-toolbar{display:flex;gap:5px;padding:7px 10px;background:#141a1d;border-bottom:1px solid #242e33;flex-wrap:wrap;align-items:center}
+    .nm-tbtn{border:1px solid #2d3940;background:#1b2328;color:#9fb0aa;border-radius:8px;padding:4px 8px;font-size:10.5px;font-weight:600;cursor:pointer;transition:all .15s;white-space:nowrap}
     .nm-tbtn.active{background:#2d5a43;border-color:#498f6b;color:#f0fdf4}
     .nm-tbtn.road.active{background:#1d4ed8;border-color:#60a5fa;color:#eff6ff}
     .nm-tbtn.arch.active{background:#52412b;border-color:#b48a4e;color:#fef3c7}
@@ -492,16 +492,31 @@
     pinMarkersLeaflet = [];
     const isRoad = layer === "road" && !isArchive;
 
-    // 1. Trails
-    const drawTrail = (pts, opts) => {
+    // 1. Trails & Routes (with crisp outer casing so routes pop on both Street & Satellite maps)
+    const drawTrail = (pts, opts, casingOpts) => {
       if (!Array.isArray(pts) || pts.length < 2) return;
       const resolved = pts.map(resolvePoint).filter(Boolean);
-      if (resolved.length >= 2) L.polyline(resolved, opts).addTo(overlayGroup);
+      if (resolved.length >= 2) {
+        if (casingOpts) L.polyline(resolved, casingOpts).addTo(overlayGroup);
+        L.polyline(resolved, opts).addTo(overlayGroup);
+      }
     };
     if (M.trail) {
-      drawTrail(M.trail.solid, { color: isRoad ? "#475569" : "#f59e0b", weight: 3.2, opacity: 0.9 });
-      drawTrail(M.trail.dashed, { color: "#ef4444", weight: 2.5, dashArray: "6,6", opacity: 0.92 });
-      drawTrail(M.trail.walked, { color: "#38bdf8", weight: 3.8, opacity: 0.96 });
+      drawTrail(
+        M.trail.solid,
+        { color: isRoad ? "#2563eb" : "#f59e0b", weight: 3.6, opacity: 0.92, lineCap: "round", lineJoin: "round" },
+        { color: isRoad ? "#ffffff" : "#0b0e11", weight: 6, opacity: 0.72, lineCap: "round", lineJoin: "round" }
+      );
+      drawTrail(
+        M.trail.dashed,
+        { color: "#ef4444", weight: 2.8, dashArray: "6,6", opacity: 0.95, lineCap: "round" },
+        { color: "#0b0e11", weight: 4.8, dashArray: "6,6", opacity: 0.45, lineCap: "round" }
+      );
+      drawTrail(
+        M.trail.walked,
+        { color: "#0ea5e9", weight: 4, opacity: 0.98, lineCap: "round", lineJoin: "round" },
+        { color: "#ffffff", weight: 6.4, opacity: 0.8, lineCap: "round", lineJoin: "round" }
+      );
     }
 
     // 2. Anomaly
@@ -578,11 +593,11 @@
 
     L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(lMap);
 
-    // Tile Layer 1: Road (Carto Voyager — clean Google-Maps look, fallback to OSM)
-    const roadTile = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-      subdomains: "abcd",
+    // Tile Layer 1: Road (Esri World Street Map — 100% free, NO API key, clean Google-Maps-like roads/parks/water/labels)
+    const roadTile = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+      maxNativeZoom: 18,
       maxZoom: 19,
-      attribution: "&copy; OSM &amp; CARTO"
+      attribution: "Tiles &copy; Esri"
     });
     let roadFallbackAdded = false;
     roadTile.on("tileerror", () => {
@@ -593,30 +608,37 @@
     });
     tileGroups.road = L.layerGroup([roadTile]);
 
-    // Tile Layer 2: Real Satellite Hybrid (Esri World Imagery + Real Roads & Place Labels)
+    // Tile Layer 2: Real Satellite Hybrid (Esri World Imagery + Real Roads & Place Labels — NO API key)
     const satImg = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-      maxZoom: 18,
+      maxNativeZoom: 17,
+      maxZoom: 19,
       attribution: "Tiles &copy; Esri"
     });
     const satRoads = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {
-      maxZoom: 18, opacity: 0.72
+      maxNativeZoom: 17,
+      maxZoom: 19,
+      opacity: 0.78
     });
     const satLabels = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
-      maxZoom: 18, opacity: 0.9
+      maxNativeZoom: 17,
+      maxZoom: 19,
+      opacity: 0.92
     });
     tileGroups.satellite = L.layerGroup([satImg, satRoads, satLabels]);
 
     // Tile Layer 3: Archive Vintage Satellite (Raw Imagery without modern labels)
     const archImg = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-      maxZoom: 18,
+      maxNativeZoom: 17,
+      maxZoom: 19,
       attribution: "Archive Aerial"
     });
     tileGroups.archive = L.layerGroup([archImg]);
 
-    // Tile Layer 4: Real Topographic Contours (OpenTopoMap)
-    const topoImg = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
-      maxZoom: 17,
-      attribution: "&copy; OpenTopoMap"
+    // Tile Layer 4: Real Topographic Relief & Terrain (Esri World Topo Map — NO API key, reliable in iframes)
+    const topoImg = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
+      maxNativeZoom: 18,
+      maxZoom: 19,
+      attribution: "Tiles &copy; Esri Topo"
     });
     tileGroups.topo = L.layerGroup([topoImg]);
 
