@@ -10,9 +10,30 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
 
+  const parseCount = (v) => {
+    if (typeof v === "number" && Number.isFinite(v)) return Math.round(v);
+    const s = String(v ?? "").trim().toLowerCase();
+    const m = s.match(/^([0-9]+(?:[.,][0-9]+)?)\s*([knm])?$/i);
+    if (m) {
+      let num = parseFloat(m[1].replace(/,/g, ""));
+      const unit = (m[2] || "").toLowerCase();
+      if (unit === "k" || unit === "n") num *= 1000;
+      if (unit === "m") num *= 1000000;
+      return Math.round(num);
+    }
+    const cleaned = Number(s.replace(/[^0-9.-]/g, ""));
+    return Number.isFinite(cleaned) ? Math.round(cleaned) : 0;
+  };
+
+  const fmtCount = (n) => {
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
+    if (n >= 10000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+    return n.toLocaleString("vi-VN");
+  };
+
   const style = document.createElement("style");
   style.textContent = `
-    #north-media-root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:470px;margin:10px auto;color:#e6eaee;line-height:1.45}
+    #north-media-root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:470px;margin:10px auto;color:#e6eaee;line-height:1.5}
     .nm-wrap{background:#0f1215;border:1px solid #262d35;border-radius:16px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.5)}
     .nm-top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 13px;background:#161a1f;border-bottom:1px solid #262d35;font-size:11.5px}
     .nm-logo{font-weight:800;letter-spacing:.3px;display:flex;align-items:center;gap:6px}
@@ -27,7 +48,7 @@
     .rd-bar::-webkit-scrollbar{display:none}
     .rd-pill{flex:0 0 auto;border:1px solid #2b333d;background:#181d23;color:#9aa7b4;border-radius:999px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer}
     .rd-pill.active{background:#ff5722;border-color:#ff5722;color:#fff}
-    .rd-card{background:#161b20;border:1px solid #262e38;border-radius:12px;padding:10px 12px;margin-bottom:9px}
+    .rd-card{background:#161b20;border:1px solid #262e38;border-radius:12px;padding:11px 12px;margin-bottom:9px}
     .rd-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px;color:#8b98a5;margin-bottom:4px}
     .rd-sub{font-weight:700;color:#60a5fa}
     .rd-sub.nosleep{color:#f87171}
@@ -36,12 +57,13 @@
     .rd-sub.life{color:#34d399}
     .rd-sub.fun{color:#fbbf24}
     .rd-flair{background:#232b34;color:#d6dee6;border:1px solid #323c48;padding:1px 6px;border-radius:6px;font-size:10px;font-weight:600}
-    .rd-title{font-size:14px;font-weight:700;color:#f3f6f8;margin:2px 0 6px}
-    .rd-body{font-size:12.5px;color:#c9d3dc;white-space:pre-line;margin:0}
+    .rd-title{font-size:14px;font-weight:700;color:#f3f6f8;margin:2px 0 7px;line-height:1.38}
+    .rd-body{font-size:12.5px;color:#ced7e0;white-space:pre-line;margin:0;line-height:1.58}
+    .rd-body.clamped{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+    .rd-more{margin-top:6px;border:none;background:none;color:#60a5fa;font-size:11.5px;font-weight:700;padding:0;cursor:pointer}
     .rd-acts{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-top:9px;padding-top:8px;border-top:1px solid #242c35}
     .rd-btn{border:1px solid #2d3640;background:#1c2229;color:#d6dee6;border-radius:999px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
     .rd-btn.up{background:#ea580c;border-color:#ea580c;color:#fff}
-    .rd-readhint{margin-left:auto;font-family:ui-monospace,monospace;font-size:10.5px;color:#7f8d9c}
     .rd-cmts{display:none;margin-top:9px;padding-top:8px;border-top:1px dashed #2b343f}
     .rd-cmts.open{display:block}
     .rd-cmt{padding:6px 0 6px 9px;border-left:2px solid #2e3844;margin-bottom:6px;font-size:12px;color:#cfd8e0}
@@ -110,6 +132,7 @@
     let activeSub = "ALL";
     const voted = {};
     const openCmts = {};
+    const expanded = {};
 
     const subClass = (s) => {
       const low = String(s || "").toLowerCase();
@@ -134,8 +157,11 @@
         ? filtered.map(({ p, idx }) => {
             const cmts = Array.isArray(p.comments) ? p.comments : [];
             const total = cmts.reduce((a, c) => a + 1 + (c.replies ? c.replies.length : 0), 0);
-            const v = (Number(p.votes) || 0) + (voted[idx] ? 1 : 0);
+            const v = parseCount(p.votes) + (voted[idx] ? 1 : 0);
             const isOpen = !!openCmts[idx];
+            const bodyText = String(p.body ?? "");
+            const isLong = bodyText.length > 520 || bodyText.split("\n").length > 6;
+            const isExp = !!expanded[idx];
 
             const cmtHtml = cmts.map((c) => {
               const isRem = c.removed || String(c.text || "").includes("[removed]") || String(c.user || "").includes("[deleted]");
@@ -143,7 +169,7 @@
                 `<div class="rd-rep"><b>${esc(r.user)}</b> ${r.time ? `<span style="color:#7f8d9c">• ${esc(r.time)}</span>` : ""}<br>${esc(r.text)}</div>`
               ).join("");
               return `<div class="rd-cmt ${isRem ? "removed" : ""}">
-                <div><b>${esc(c.user)}</b> ${c.time ? `<span style="color:#7f8d9c">• ${esc(c.time)}</span>` : ""} ${c.votes != null ? `<span style="color:#7f8d9c">• ▲ ${esc(c.votes)}</span>` : ""}</div>
+                <div><b>${esc(c.user)}</b> ${c.time ? `<span style="color:#7f8d9c">• ${esc(c.time)}</span>` : ""} ${c.votes != null ? `<span style="color:#7f8d9c">• ▲ ${esc(fmtCount(parseCount(c.votes)))}</span>` : ""}</div>
                 <div>${esc(c.text)}</div>
                 ${repHtml}
               </div>`;
@@ -157,11 +183,11 @@
                 ${p.flair ? `<span class="rd-flair">${esc(p.flair)}</span>` : ""}
               </div>
               <div class="rd-title">[#${idx + 1}] ${esc(p.title)}</div>
-              <p class="rd-body">${esc(p.body)}</p>
+              <p class="rd-body ${isLong && !isExp ? "clamped" : ""}">${esc(bodyText)}</p>
+              ${isLong ? `<button class="rd-more" data-exp="${idx}">${isExp ? "Thu gọn ▲" : "Đọc trọn bài ▼"}</button>` : ""}
               <div class="rd-acts">
-                <button class="rd-btn ${voted[idx] ? "up" : ""}" data-vote="${idx}">▲ ${v}</button>
+                <button class="rd-btn ${voted[idx] ? "up" : ""}" data-vote="${idx}">▲ ${esc(fmtCount(v))}</button>
                 <button class="rd-btn" data-cmt="${idx}">💬 ${isOpen ? "Ẩn" : "Xem"} ${total} bình luận</button>
-                <span class="rd-readhint">/readpost ${idx + 1}</span>
               </div>
               <div class="rd-cmts ${isOpen ? "open" : ""}">${cmtHtml || `<div style="color:#7f8d9c;font-size:11.5px">Chưa có bình luận.</div>`}</div>
             </div>`;
@@ -174,7 +200,7 @@
           <div class="nm-acc">👤 ${esc(D.account || "Main")}</div>
         </div>
         <div class="nm-pad">${pills}${list}</div>
-        <div class="nm-foot">Gõ <code>/readpost [1-3]</code> đọc trọn bài • <code>/reddit r/[TênSub]</code> tìm sub bất kỳ • <code>/cmt [1-3] [...]</code></div>`;
+        <div class="nm-foot">Gõ <code>/reddit r/[TênSub]</code> tìm sub bất kỳ • <code>/cmt [1-3] [...]</code> • <code>/post r/[sub] [...]</code></div>`;
     }
 
     wrap.addEventListener("click", (e) => {
@@ -184,6 +210,8 @@
       if (vt) { const i = vt.dataset.vote; voted[i] = !voted[i]; renderReddit(); return; }
       const cm = e.target.closest("[data-cmt]");
       if (cm) { const i = cm.dataset.cmt; openCmts[i] = !openCmts[i]; renderReddit(); return; }
+      const ex = e.target.closest("[data-exp]");
+      if (ex) { const i = ex.dataset.exp; expanded[i] = !expanded[i]; renderReddit(); return; }
     });
 
     renderReddit();
@@ -211,7 +239,7 @@
       const F = customFrame || frames[curIdx] || frames[0];
       const isAnom = !!F.anomaly;
       const pct = Math.max(0, Math.min(100, Number(F.pct ?? (frames.length > 1 ? Math.round((curIdx / (frames.length - 1)) * 92 + 4) : 10))));
-      const likeCount = (Number(V.likes) || 0) + (liked ? 1 : 0);
+      const likeCount = parseCount(V.likes) + (liked ? 1 : 0);
 
       const stageCls = `yt-stage ${vStyle} ${isAnom ? "anom" : ""}`;
       const topLeftBadge = vStyle === "raw"
@@ -235,7 +263,7 @@
           ? `<button class="yt-ts-jump ${c.anomaly ? "anom" : ""}" data-jump="${esc(c.ts)}" data-cidx="${idx}">⏱ ${esc(c.ts)}</button>`
           : "";
         return `<div class="yt-cmt">
-          <div style="font-size:11px;color:#94a3b8;margin-bottom:3px"><b style="color:#f1f5f9">${esc(c.user)}</b> ${c.time ? `• ${esc(c.time)}` : ""} ${c.likes ? `• 👍 ${esc(c.likes)}` : ""}</div>
+          <div style="font-size:11px;color:#94a3b8;margin-bottom:3px"><b style="color:#f1f5f9">${esc(c.user)}</b> ${c.time ? `• ${esc(c.time)}` : ""} ${c.likes ? `• 👍 ${esc(fmtCount(parseCount(c.likes)))}` : ""}</div>
           <div>${tsBtn}${esc(c.text)}</div>
         </div>`;
       }).join("");
@@ -272,7 +300,7 @@
         <div class="yt-chips">${chips}</div>
         <div class="nm-pad">
           <div class="yt-vtitle">${esc(V.title || "Video không tiêu đề")}</div>
-          <div class="yt-vmeta">${esc(V.views || "")} ${V.uploaded ? "• " + esc(V.uploaded) : ""} • <button class="rd-btn ${liked ? "up" : ""}" style="padding:2px 8px;margin-left:4px" data-vlike="1">👍 ${likeCount}</button></div>
+          <div class="yt-vmeta">${esc(V.views || "")} ${V.uploaded ? "• " + esc(V.uploaded) : ""} • <button class="rd-btn ${liked ? "up" : ""}" style="padding:2px 8px;margin-left:4px" data-vlike="1">👍 ${esc(fmtCount(likeCount))}</button></div>
           <div class="yt-chrow">
             <div><div class="yt-chname">📺 ${esc(V.channel || "Kênh YouTube")}</div><div class="yt-chsub">${esc(V.subs || "")}</div></div>
             <button class="yt-subbtn ${subbed ? "on" : ""}" data-vsub="1">${subbed ? "Đã đăng ký ✓" : "Đăng ký"}</button>
