@@ -31,6 +31,130 @@
     return n.toLocaleString("vi-VN");
   };
 
+  // ================= SFX LIBRARY (Exact GitHub filenames) =================
+  const SFX_BASES = [
+    "https://cdn.jsdelivr.net/gh/may-do-nhip-tim-mc/nosleep@main/sfx/",
+    "https://cdn.jsdelivr.net/gh/may-do-nhip-tim-mc/nosleep@main/"
+  ];
+  const SFX_MAP = {
+    wind_window:    "Windwindowhowling.mp3",
+    wind_howl:      "Windhowl.mp3",
+    wind_tunnel:    "Windy Tunnel.mp3",
+    steps_leaves:   "footsteps on leaves.mp3",
+    steps_wood:     "Footstepwoodstairs.mp3",
+    steps_iron:     "footstepironstairs.mp3",
+    steps_hallway:  "smallfootstepsinhallway.mp3",
+    steps_barefoot: "barefootsteps.mp3",
+    door_creak:     "doorcreaking.mp3",
+    door_knock:     "slowdoorknock.mp3",
+    night_crickets: "cricketnight.mp3",
+    forest_birds:   "SweetBirdSound.mp3",
+    owl_hoot:       "OwlHootingNoise.mp3"
+  };
+  const SFX_ALIASES = {
+    steps_forest: "steps_leaves",
+    steps_stairs: "steps_wood",
+    wind_draft: "wind_tunnel",
+    knock_soft: "door_knock",
+    crickets: "night_crickets",
+    birds: "forest_birds",
+    owl: "owl_hoot",
+    hallway: "steps_hallway",
+    barefoot: "steps_barefoot",
+    creak: "door_creak"
+  };
+
+  function resolveSfxFilename(key) {
+    if (!key) return "";
+    const raw = String(key).trim();
+    if (!raw) return "";
+    const low = raw.toLowerCase();
+    if (SFX_MAP[low]) return SFX_MAP[low];
+    if (SFX_ALIASES[low]) return SFX_MAP[SFX_ALIASES[low]];
+    return raw.endsWith(".mp3") ? raw : raw + ".mp3";
+  }
+
+  let activeAudio = null;
+  let playingKey = "";
+  let sfxState = "idle"; // "idle" | "playing" | "blocked" | "error"
+  let onSfxStateChange = null;
+
+  function stopSfx() {
+    if (activeAudio) {
+      try {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+      } catch (_) {}
+      activeAudio = null;
+    }
+    playingKey = "";
+    sfxState = "idle";
+    if (onSfxStateChange) onSfxStateChange();
+  }
+
+  function playSfx(key, opts) {
+    const file = resolveSfxFilename(key);
+    if (!file) return;
+    const loop = Boolean(opts && opts.loop);
+    const vol = Math.max(0.1, Math.min(1, Number((opts && opts.vol) ?? 0.72)));
+
+    stopSfx();
+    playingKey = key;
+
+    let baseIdx = 0;
+    const tryLoad = () => {
+      if (baseIdx >= SFX_BASES.length) {
+        sfxState = "error";
+        playingKey = "";
+        if (onSfxStateChange) onSfxStateChange();
+        return;
+      }
+      const audio = new Audio(SFX_BASES[baseIdx] + encodeURIComponent(file));
+      audio.volume = vol;
+      audio.loop = loop;
+      activeAudio = audio;
+
+      audio.addEventListener("ended", () => {
+        if (activeAudio === audio) {
+          sfxState = "idle";
+          playingKey = "";
+          if (onSfxStateChange) onSfxStateChange();
+        }
+      });
+
+      audio.addEventListener("error", () => {
+        if (activeAudio !== audio) return;
+        baseIdx += 1;
+        tryLoad();
+      });
+
+      const p = audio.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          if (activeAudio === audio) {
+            sfxState = "playing";
+            if (onSfxStateChange) onSfxStateChange();
+          }
+        }).catch((err) => {
+          if (activeAudio !== audio) return;
+          if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) {
+            sfxState = "blocked";
+            playingKey = "";
+            if (onSfxStateChange) onSfxStateChange();
+          } else {
+            baseIdx += 1;
+            tryLoad();
+          }
+        });
+      } else {
+        sfxState = "playing";
+        if (onSfxStateChange) onSfxStateChange();
+      }
+    };
+
+    tryLoad();
+  }
+
   const style = document.createElement("style");
   style.textContent = `
     #north-media-root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:470px;margin:10px auto;color:#e6eaee;line-height:1.5}
@@ -40,7 +164,10 @@
     .nm-logo.rd{color:#ff6b3d}
     .nm-logo.yt{color:#f8fafc}
     .nm-yt-badge{background:#dc2626;color:#fff;font-size:10px;padding:1px 6px;border-radius:5px;font-weight:800}
+    .nm-top-right{display:flex;align-items:center;gap:8px}
     .nm-acc{font-size:11px;color:#94a3b8;font-weight:600}
+    .nm-mute{border:1px solid #2d3640;background:#1b2128;color:#cbd5e1;border-radius:999px;padding:2px 8px;font-size:10.5px;font-weight:600;cursor:pointer}
+    .nm-mute.off{opacity:.65;color:#94a3b8}
     .nm-pad{padding:10px 11px}
 
     /* REDDIT */
@@ -92,6 +219,10 @@
       95%{opacity:.95}
       97%{opacity:.65}
     }
+    @keyframes sfxWave{
+      0%,100%{transform:scaleY(.35)}
+      50%{transform:scaleY(1)}
+    }
     .yt-stage{position:relative;background:linear-gradient(135deg,#131922 0%,#0b0f14 100%);min-height:215px;overflow:hidden;border-bottom:1px solid #242b33;display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:11px 12px}
     .yt-stage.doc{background:linear-gradient(135deg,#1a1714 0%,#0c0b0a 100%)}
     .yt-stage.raw{background:#07090b}
@@ -112,7 +243,9 @@
     .yt-stage.glitch .yt-flabel{color:#e2e8f0;text-shadow:-1px 0 rgba(244,63,94,.55),1px 0 rgba(56,189,248,.55)}
     .yt-fvis{font-size:12.5px;color:#f1f5f9;margin:0;line-height:1.52;white-space:pre-line}
     .yt-stage.glitch .yt-fvis{text-shadow:-.5px 0 rgba(244,63,94,.22),.5px 0 rgba(56,189,248,.22)}
-    .yt-faud{font-size:11.5px;color:#94a3b8;margin-top:6px;font-style:italic;line-height:1.45}
+    .yt-faud{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;font-size:11.5px;color:#94a3b8;margin-top:7px;padding-top:6px;border-top:1px dashed rgba(255,255,255,.09);font-style:italic;line-height:1.45}
+    .yt-sfx-btn{flex-shrink:0;font-style:normal;border:1px solid rgba(148,163,184,.32);background:rgba(15,23,42,.8);color:#e2e8f0;border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+    .yt-sfx-btn.on{border-color:#60a5fa;background:rgba(37,99,235,.32);color:#eff6ff}
     .yt-controls{position:relative;z-index:2;display:flex;flex-direction:column;gap:5px;padding-top:2px}
     .yt-bar{position:relative;height:5px;background:rgba(255,255,255,.18);border-radius:999px}
     .yt-bar-fill{height:100%;background:#ef4444;border-radius:999px;transition:width .2s}
@@ -134,6 +267,22 @@
     .yt-ts-jump{display:inline-block;background:rgba(56,189,248,.16);color:#38bdf8;border:1px solid rgba(56,189,248,.4);border-radius:5px;padding:0 6px;font-family:ui-monospace,monospace;font-size:11px;font-weight:700;cursor:pointer;margin-right:5px}
     .yt-rel{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;background:#14191e;border:1px solid #232b34;border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:12px}
     .nm-foot{padding:7px 12px;background:#14181d;border-top:1px solid #242c35;font-size:11px;color:#8b98a5;text-align:center}
+
+    /* STANDALONE ATMOSPHERIC SFX CARD (view: "sfx") */
+    .sfx-card{position:relative;display:flex;align-items:center;gap:11px;padding:11px 13px;background:linear-gradient(135deg,#11151a 0%,#090b0e 100%);cursor:pointer;overflow:hidden}
+    .sfx-card.glitch{box-shadow:inset 0 0 22px rgba(0,0,0,.85)}
+    .sfx-card.glitch .sfx-lbl{text-shadow:-1px 0 rgba(244,63,94,.5),1px 0 rgba(56,189,248,.5);animation:ytFlicker 3.6s steps(2,end) infinite}
+    .sfx-card.glitch .sfx-cap{animation:ytGlitchJitter 5s infinite}
+    .sfx-play{flex-shrink:0;width:36px;height:36px;border-radius:50%;border:1px solid rgba(148,163,184,.35);background:rgba(24,30,38,.92);color:#e2e8f0;font-size:13px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+    .sfx-play.on{border-color:#60a5fa;background:rgba(37,99,235,.28);color:#eff6ff}
+    .sfx-info{min-width:0;flex:1}
+    .sfx-lbl{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;font-weight:700;color:#94a3b8;letter-spacing:.3px;margin-bottom:2px}
+    .sfx-cap{font-size:12.5px;color:#e5ebf0;line-height:1.42}
+    .sfx-sub{font-size:10.5px;color:#64748b;margin-top:3px;font-family:ui-monospace,monospace}
+    .sfx-bars{display:inline-flex;align-items:center;gap:2px;height:12px;vertical-align:middle;margin-right:4px}
+    .sfx-bars i{display:block;width:2px;height:100%;background:#60a5fa;border-radius:2px;animation:sfxWave .9s ease-in-out infinite}
+    .sfx-bars i:nth-child(2){animation-delay:.18s}
+    .sfx-bars i:nth-child(3){animation-delay:.36s}
   `;
   root.innerHTML = "";
   root.appendChild(style);
@@ -141,6 +290,46 @@
   const wrap = document.createElement("div");
   wrap.className = "nm-wrap";
   root.appendChild(wrap);
+
+  // ================= VIEW 0: ATMOSPHERIC SFX CARD =================
+  if (D.view === "sfx") {
+    const sfxKey = D.sfx || "";
+    const isGlitch = Boolean(D.glitch);
+    const loop = Boolean(D.loop);
+
+    function renderSfxCard() {
+      const isPlaying = sfxState === "playing";
+      const statusText = isPlaying
+        ? `<span class="sfx-bars"><i></i><i></i><i></i></span> Đang phát • Chạm để dừng`
+        : sfxState === "error"
+          ? `Không tìm thấy tệp âm thanh trên CDN`
+          : `Chạm để nghe âm thanh hiện trường`;
+
+      wrap.innerHTML = `
+        <div class="sfx-card ${isGlitch ? "glitch" : ""}" data-sfx-toggle="1">
+          <button class="sfx-play ${isPlaying ? "on" : ""}" type="button" aria-label="Phát âm thanh">${isPlaying ? "■" : "▶"}</button>
+          <div class="sfx-info">
+            <div class="sfx-lbl">🎧 ${esc(D.label || "Âm thanh hiện trường")}</div>
+            ${D.caption ? `<div class="sfx-cap">${esc(D.caption)}</div>` : ""}
+            <div class="sfx-sub">${statusText}</div>
+          </div>
+        </div>`;
+    }
+
+    onSfxStateChange = renderSfxCard;
+
+    wrap.addEventListener("click", (e) => {
+      if (!e.target.closest("[data-sfx-toggle]")) return;
+      if (sfxState === "playing") stopSfx();
+      else playSfx(sfxKey, { loop, vol: D.vol ?? 0.78 });
+    });
+
+    renderSfxCard();
+    if (sfxKey && D.autoplay !== false) {
+      playSfx(sfxKey, { loop, vol: D.vol ?? 0.78 });
+    }
+    return;
+  }
 
   // ================= VIEW 1: REDDIT =================
   if (D.view === "reddit") {
@@ -237,7 +426,7 @@
     return;
   }
 
-  // ================= VIEW 2: YOUTUBE (ALL GENRES) =================
+  // ================= VIEW 2: YOUTUBE (ALL GENRES + SITUATIONAL SFX) =================
   if (D.view === "yt" || D.view === "vlog") {
     const V = D.video || {};
     const vStyle = ["normal", "raw", "doc"].includes(V.style)
@@ -245,18 +434,23 @@
       : (D.view === "vlog" ? "raw" : "normal");
     const frames = Array.isArray(V.frames) && V.frames.length
       ? V.frames
-      : [{ time: "00:00", label: "Mở đầu", pct: 5, visual: V.desc || "Khung hình đang phát.", audio: "", anomaly: false }];
+      : [{ time: "00:00", label: "Mở đầu", pct: 5, visual: V.desc || "Khung hình đang phát.", audio: "", glitch: false }];
     const cmts = Array.isArray(V.comments) ? V.comments : [];
     const rels = Array.isArray(D.related) ? D.related : [];
+    const hasAnySfx = frames.some((f) => Boolean(f.sfx)) || cmts.some((c) => Boolean(c.sfx));
 
     let curIdx = 0;
     let subbed = false;
     let liked = false;
+    let soundOn = true;
     let customFrame = null;
 
+    function currentFrame() {
+      return customFrame || frames[curIdx] || frames[0];
+    }
+
     function renderYT() {
-      const F = customFrame || frames[curIdx] || frames[0];
-      const isAnom = !!F.anomaly;
+      const F = currentFrame();
       const pct = Math.max(0, Math.min(100, Number(F.pct ?? (frames.length > 1 ? Math.round((curIdx / (frames.length - 1)) * 92 + 4) : 10))));
       const likeCount = parseCount(V.likes) + (liked ? 1 : 0);
 
@@ -268,6 +462,12 @@
       const topRightBadge = V.category
         ? `<span class="yt-cat-tag">${esc(V.category)}</span>`
         : `<span>${esc(V.duration || "")}</span>`;
+
+      const frameSfx = F.sfx || "";
+      const isFramePlaying = Boolean(frameSfx && sfxState === "playing" && playingKey === frameSfx);
+      const sfxBtnHtml = frameSfx
+        ? `<button class="yt-sfx-btn ${isFramePlaying ? "on" : ""}" data-play-sfx="${esc(frameSfx)}">${isFramePlaying ? "■ Dừng" : "▶ Nghe"}</button>`
+        : "";
 
       const markers = frames.map((fr, i) => {
         const p = Math.max(2, Math.min(98, Number(fr.pct ?? Math.round((i / Math.max(1, frames.length - 1)) * 92 + 4))));
@@ -302,7 +502,10 @@
       wrap.innerHTML = `
         <div class="nm-top">
           <div class="nm-logo yt"><span class="nm-yt-badge">▶</span> YOUTUBE • CA</div>
-          <div class="nm-acc">👤 ${esc(D.account || "Main")}</div>
+          <div class="nm-top-right">
+            ${hasAnySfx ? `<button class="nm-mute ${soundOn ? "" : "off"}" data-mute="1">${soundOn ? "🔊 Loa bật" : "🔇 Tắt loa"}</button>` : ""}
+            <div class="nm-acc">👤 ${esc(D.account || "Main")}</div>
+          </div>
         </div>
         <div class="${stageCls}">
           <div class="yt-grain"></div>
@@ -311,7 +514,7 @@
           <div class="yt-frame-box">
             <div class="yt-flabel">[${esc(F.time)}] ${esc(F.label || "Khung hình đang phát")}</div>
             <p class="yt-fvis">${esc(F.visual)}</p>
-            ${F.audio ? `<div class="yt-faud">🔊 ${esc(F.audio)}</div>` : ""}
+            ${(F.audio || frameSfx) ? `<div class="yt-faud"><span>🔊 ${esc(F.audio || "Âm thanh hiện trường")}</span>${sfxBtnHtml}</div>` : ""}
           </div>
           <div class="yt-controls">
             <div class="yt-bar"><div class="yt-bar-fill" style="width:${pct}%"></div>${markers}</div>
@@ -334,9 +537,39 @@
         <div class="nm-foot">Gõ <code>/yt [từ khóa]</code> để tìm video khác • <code>/cmt [nội dung]</code> để bình luận</div>`;
     }
 
+    onSfxStateChange = renderYT;
+
+    function triggerFrameSfx(fr) {
+      stopSfx();
+      if (soundOn && fr && fr.sfx) {
+        playSfx(fr.sfx, { vol: 0.72 });
+      }
+    }
+
     wrap.addEventListener("click", (e) => {
+      const mBtn = e.target.closest("[data-mute]");
+      if (mBtn) {
+        soundOn = !soundOn;
+        if (!soundOn) stopSfx();
+        renderYT();
+        return;
+      }
+      const pBtn = e.target.closest("[data-play-sfx]");
+      if (pBtn) {
+        const key = pBtn.dataset.playSfx;
+        if (sfxState === "playing" && playingKey === key) stopSfx();
+        else { soundOn = true; playSfx(key, { vol: 0.72 }); }
+        renderYT();
+        return;
+      }
       const fi = e.target.closest("[data-fidx]");
-      if (fi) { customFrame = null; curIdx = Number(fi.dataset.fidx); renderYT(); return; }
+      if (fi) {
+        customFrame = null;
+        curIdx = Number(fi.dataset.fidx);
+        renderYT();
+        triggerFrameSfx(currentFrame());
+        return;
+      }
       const jmp = e.target.closest("[data-jump]");
       if (jmp) {
         const ts = jmp.dataset.jump;
@@ -346,9 +579,18 @@
           curIdx = found;
         } else {
           const c = cmts[Number(jmp.dataset.cidx)] || {};
-          customFrame = { time: ts, label: "Mốc khán giả đánh dấu", pct: 75, visual: c.frameNote || c.text, audio: "", anomaly: !!c.anomaly };
+          customFrame = {
+            time: ts,
+            label: "Mốc khán giả đánh dấu",
+            pct: 75,
+            visual: c.frameNote || c.text,
+            audio: "",
+            glitch: !!(c.glitch || c.anomaly),
+            sfx: c.sfx || ""
+          };
         }
         renderYT();
+        triggerFrameSfx(currentFrame());
         wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
         return;
       }
