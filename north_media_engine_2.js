@@ -71,36 +71,56 @@
     .rd-rep{margin-top:5px;margin-left:8px;padding-left:8px;border-left:2px solid #ff6b3d;font-size:11.5px;color:#b8c4cf}
     .rd-empty{text-align:center;color:#8b98a5;font-size:12px;padding:20px 10px}
 
-    /* YOUTUBE ADAPTIVE PLAYER */
-    .yt-stage{position:relative;background:linear-gradient(135deg,#131922 0%,#0b0f14 100%);aspect-ratio:16/9;overflow:hidden;border-bottom:1px solid #242b33;display:flex;flex-direction:column;justify-content:space-between;padding:10px 12px}
+    /* YOUTUBE ADAPTIVE PLAYER + SUBTLE GLITCH */
+    @keyframes ytGlitchJitter{
+      0%,86%,100%{transform:translate(0,0) skewX(0deg);opacity:1}
+      88%{transform:translate(-2px,0) skewX(-1.2deg);opacity:.92}
+      90%{transform:translate(2px,.5px) skewX(.8deg);opacity:.98}
+      92%{transform:translate(-1px,0) skewX(0deg);opacity:.86}
+      94%{transform:translate(0,0);opacity:1}
+    }
+    @keyframes ytGlitchBar{
+      0%,82%,100%{opacity:0;transform:translateY(-20%)}
+      84%{opacity:.48;transform:translateY(28%)}
+      86%{opacity:.15;transform:translateY(64%)}
+      88%{opacity:.55;transform:translateY(42%) scaleY(1.8)}
+      91%{opacity:0;transform:translateY(85%)}
+    }
+    @keyframes ytFlicker{
+      0%,91%,100%{opacity:1}
+      93%{opacity:.55}
+      95%{opacity:.95}
+      97%{opacity:.65}
+    }
+    .yt-stage{position:relative;background:linear-gradient(135deg,#131922 0%,#0b0f14 100%);min-height:215px;overflow:hidden;border-bottom:1px solid #242b33;display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:11px 12px}
     .yt-stage.doc{background:linear-gradient(135deg,#1a1714 0%,#0c0b0a 100%)}
     .yt-stage.raw{background:#07090b}
-    .yt-stage.anom{background:radial-gradient(circle at 50% 45%,#1a1012 0%,#060708 75%);box-shadow:inset 0 0 0 2px rgba(239,68,68,.55)}
-    .yt-grain{position:absolute;inset:0;pointer-events:none;opacity:0}
+    .yt-stage.glitch{background:radial-gradient(circle at 50% 45%,#11161c 0%,#050608 78%);box-shadow:inset 0 0 28px rgba(0,0,0,.85)}
+    .yt-grain{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:1}
     .yt-stage.raw .yt-grain{opacity:1;background:repeating-linear-gradient(0deg,rgba(255,255,255,.03) 0,rgba(255,255,255,.03) 1px,transparent 1px,transparent 3px)}
-    .yt-stage.anom .yt-grain{opacity:1;background:repeating-linear-gradient(0deg,rgba(248,113,113,.09) 0,rgba(248,113,113,.09) 1px,transparent 1px,transparent 3px)}
-    .yt-cam-top{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#cbd5e1}
+    .yt-stage.glitch .yt-grain{opacity:1;background:repeating-linear-gradient(0deg,rgba(203,213,225,.06) 0,rgba(203,213,225,.06) 1px,transparent 1px,transparent 3px);animation:ytFlicker 3.6s steps(2,end) infinite}
+    .yt-glitch-bar{display:none;position:absolute;left:0;right:0;top:0;height:14px;pointer-events:none;z-index:3;background:linear-gradient(90deg,rgba(56,189,248,.18),rgba(255,255,255,.22) 45%,rgba(244,63,94,.22) 75%,transparent);mix-blend-mode:screen}
+    .yt-stage.glitch .yt-glitch-bar{display:block;animation:ytGlitchBar 4.2s steps(2,end) infinite}
+    .yt-cam-top{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#cbd5e1}
     .yt-rec{display:inline-flex;align-items:center;gap:5px;background:rgba(0,0,0,.58);padding:2px 7px;border-radius:4px;border:1px solid rgba(255,255,255,.12)}
+    .yt-stage.glitch .yt-rec{text-shadow:-1px 0 rgba(244,63,94,.55),1px 0 rgba(56,189,248,.55);animation:ytFlicker 3.2s steps(2,end) infinite}
     .yt-dot{width:7px;height:7px;border-radius:50%;background:#ef4444;box-shadow:0 0 6px #ef4444}
-    .yt-cat-tag{background:rgba(37,99,235,.28);border:1px solid rgba(96,165,250,.4);color:#bfdbfe;font-size:9.5px;font-weight:700;padding:2px 7px;border-radius:4px}
-    .yt-anom-tag{background:rgba(185,28,28,.85);color:#fee2e2;font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:4px;letter-spacing:.4px}
-    .yt-frame-box{position:relative;z-index:2;background:rgba(10,13,16,.78);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:9px 11px;backdrop-filter:blur(3px);margin:auto 0}
-    .yt-stage.anom .yt-frame-box{border-color:rgba(248,113,113,.5);background:rgba(22,10,12,.85)}
-    .yt-flabel{font-family:ui-monospace,monospace;font-size:10.5px;font-weight:700;color:#93c5fd;margin-bottom:3px}
-    .yt-stage.anom .yt-flabel{color:#fca5a5}
-    .yt-fvis{font-size:12.5px;color:#f1f5f9;margin:0}
-    .yt-faud{font-size:11.5px;color:#94a3b8;margin-top:4px;font-style:italic}
-    .yt-controls{position:relative;z-index:2;display:flex;flex-direction:column;gap:5px}
+    .yt-cat-tag{background:rgba(37,99,235,.26);border:1px solid rgba(96,165,250,.38);color:#bfdbfe;font-size:9.5px;font-weight:700;padding:2px 7px;border-radius:4px}
+    .yt-frame-box{position:relative;z-index:2;background:rgba(10,13,16,.8);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:10px 11px;backdrop-filter:blur(3px);margin:2px 0}
+    .yt-stage.glitch .yt-frame-box{border-color:rgba(148,163,184,.28);background:rgba(8,10,13,.88);box-shadow:-1.5px 0 0 rgba(244,63,94,.24),1.5px 0 0 rgba(56,189,248,.24);animation:ytGlitchJitter 4.5s infinite}
+    .yt-flabel{font-family:ui-monospace,monospace;font-size:10.5px;font-weight:700;color:#93c5fd;margin-bottom:4px}
+    .yt-stage.glitch .yt-flabel{color:#e2e8f0;text-shadow:-1px 0 rgba(244,63,94,.55),1px 0 rgba(56,189,248,.55)}
+    .yt-fvis{font-size:12.5px;color:#f1f5f9;margin:0;line-height:1.52;white-space:pre-line}
+    .yt-stage.glitch .yt-fvis{text-shadow:-.5px 0 rgba(244,63,94,.22),.5px 0 rgba(56,189,248,.22)}
+    .yt-faud{font-size:11.5px;color:#94a3b8;margin-top:6px;font-style:italic;line-height:1.45}
+    .yt-controls{position:relative;z-index:2;display:flex;flex-direction:column;gap:5px;padding-top:2px}
     .yt-bar{position:relative;height:5px;background:rgba(255,255,255,.18);border-radius:999px}
     .yt-bar-fill{height:100%;background:#ef4444;border-radius:999px;transition:width .2s}
     .yt-mark{position:absolute;top:50%;width:9px;height:9px;border-radius:50%;background:#93c5fd;border:1.5px solid #0f1215;transform:translate(-50%,-50%);cursor:pointer}
-    .yt-mark.anom{background:#f87171;box-shadow:0 0 6px rgba(248,113,113,.9)}
-    .yt-time-row{display:flex;justify-content:space-between;font-family:ui-monospace,monospace;font-size:10px;color:#94a3b8}
+    .yt-time-row{display:flex;justify-content:space-between;gap:8px;font-family:ui-monospace,monospace;font-size:10px;color:#94a3b8}
     .yt-chips{display:flex;gap:5px;flex-wrap:wrap;padding:8px 11px;background:#13171c;border-bottom:1px solid #222931}
-    .yt-chip{border:1px solid #2b3440;background:#1a2027;color:#cbd5e1;border-radius:6px;padding:3px 8px;font-family:ui-monospace,monospace;font-size:10.5px;font-weight:600;cursor:pointer}
+    .yt-chip{border:1px solid #2b3440;background:#1a2027;color:#cbd5e1;border-radius:6px;padding:4px 8px;font-family:ui-monospace,monospace;font-size:10.5px;font-weight:600;cursor:pointer;text-align:left}
     .yt-chip.active{background:#2563eb;border-color:#60a5fa;color:#fff}
-    .yt-chip.anom{border-color:#7f1d1d;color:#fca5a5}
-    .yt-chip.anom.active{background:#b91c1c;border-color:#f87171;color:#fff}
     .yt-vtitle{font-size:14.5px;font-weight:700;color:#f8fafc;margin:0 0 4px}
     .yt-vmeta{font-size:11.5px;color:#94a3b8;margin-bottom:8px}
     .yt-chrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#161b21;border:1px solid #252d36;border-radius:10px;margin-bottom:8px}
@@ -112,7 +132,6 @@
     .yt-sec-lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#8b98a5;margin:8px 0 6px}
     .yt-cmt{background:#151a20;border:1px solid #232b34;border-radius:10px;padding:8px 10px;margin-bottom:7px;font-size:12px;color:#d6dee6}
     .yt-ts-jump{display:inline-block;background:rgba(56,189,248,.16);color:#38bdf8;border:1px solid rgba(56,189,248,.4);border-radius:5px;padding:0 6px;font-family:ui-monospace,monospace;font-size:11px;font-weight:700;cursor:pointer;margin-right:5px}
-    .yt-ts-jump.anom{background:rgba(239,68,68,.18);color:#fca5a5;border-color:rgba(248,113,113,.45)}
     .yt-rel{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;background:#14191e;border:1px solid #232b34;border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:12px}
     .nm-foot{padding:7px 12px;background:#14181d;border-top:1px solid #242c35;font-size:11px;color:#8b98a5;text-align:center}
   `;
@@ -241,26 +260,27 @@
       const pct = Math.max(0, Math.min(100, Number(F.pct ?? (frames.length > 1 ? Math.round((curIdx / (frames.length - 1)) * 92 + 4) : 10))));
       const likeCount = parseCount(V.likes) + (liked ? 1 : 0);
 
-      const stageCls = `yt-stage ${vStyle} ${isAnom ? "anom" : ""}`;
+      const hasGlitch = !!(F.anomaly || F.glitch);
+      const stageCls = `yt-stage ${vStyle}${hasGlitch ? " glitch" : ""}`;
       const topLeftBadge = vStyle === "raw"
         ? `<span class="yt-rec"><span class="yt-dot"></span> ${esc(V.camTag || "HANDHELD 1080p")} • ${esc(F.time)}</span>`
         : `<span class="yt-rec">▶ ${esc(V.camTag || "HD 1080p")} • ${esc(F.time)}</span>`;
-      const topRightBadge = isAnom
-        ? `<span class="yt-anom-tag">⚠️ KHUNG HÌNH BẤT THƯỜNG</span>`
-        : (V.category ? `<span class="yt-cat-tag">${esc(V.category)}</span>` : `<span>${esc(V.duration || "")}</span>`);
+      const topRightBadge = V.category
+        ? `<span class="yt-cat-tag">${esc(V.category)}</span>`
+        : `<span>${esc(V.duration || "")}</span>`;
 
       const markers = frames.map((fr, i) => {
         const p = Math.max(2, Math.min(98, Number(fr.pct ?? Math.round((i / Math.max(1, frames.length - 1)) * 92 + 4))));
-        return `<div class="yt-mark ${fr.anomaly ? "anom" : ""}" data-fidx="${i}" style="left:${p}%" title="${esc(fr.time)} • ${esc(fr.label || "")}"></div>`;
+        return `<div class="yt-mark" data-fidx="${i}" style="left:${p}%" title="${esc(fr.time)} • ${esc(fr.label || "")}"></div>`;
       }).join("");
 
       const chips = frames.map((fr, i) =>
-        `<button class="yt-chip ${fr.anomaly ? "anom" : ""} ${!customFrame && curIdx === i ? "active" : ""}" data-fidx="${i}">${fr.anomaly ? "⚠️ " : ""}${esc(fr.time)}${fr.label ? " · " + esc(fr.label) : ""}</button>`
+        `<button class="yt-chip ${!customFrame && curIdx === i ? "active" : ""}" data-fidx="${i}">${esc(fr.time)}${fr.label ? " · " + esc(fr.label) : ""}</button>`
       ).join("");
 
       const cmtHtml = cmts.map((c, idx) => {
         const tsBtn = c.ts
-          ? `<button class="yt-ts-jump ${c.anomaly ? "anom" : ""}" data-jump="${esc(c.ts)}" data-cidx="${idx}">⏱ ${esc(c.ts)}</button>`
+          ? `<button class="yt-ts-jump" data-jump="${esc(c.ts)}" data-cidx="${idx}">⏱ ${esc(c.ts)}</button>`
           : "";
         return `<div class="yt-cmt">
           <div style="font-size:11px;color:#94a3b8;margin-bottom:3px"><b style="color:#f1f5f9">${esc(c.user)}</b> ${c.time ? `• ${esc(c.time)}` : ""} ${c.likes ? `• 👍 ${esc(fmtCount(parseCount(c.likes)))}` : ""}</div>
@@ -286,6 +306,7 @@
         </div>
         <div class="${stageCls}">
           <div class="yt-grain"></div>
+          <div class="yt-glitch-bar"></div>
           <div class="yt-cam-top">${topLeftBadge}${topRightBadge}</div>
           <div class="yt-frame-box">
             <div class="yt-flabel">[${esc(F.time)}] ${esc(F.label || "Khung hình đang phát")}</div>
@@ -294,7 +315,7 @@
           </div>
           <div class="yt-controls">
             <div class="yt-bar"><div class="yt-bar-fill" style="width:${pct}%"></div>${markers}</div>
-            <div class="yt-time-row"><span>${esc(F.time)}</span><span>Bấm mốc thời gian bên dưới hoặc trong bình luận để tua</span><span>${esc(V.duration || "")}</span></div>
+            <div class="yt-time-row"><span>${esc(F.time)}</span><span>Bấm mốc để tua</span><span>${esc(V.duration || "")}</span></div>
           </div>
         </div>
         <div class="yt-chips">${chips}</div>
