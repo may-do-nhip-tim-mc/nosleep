@@ -37,31 +37,43 @@
     "https://cdn.jsdelivr.net/gh/may-do-nhip-tim-mc/nosleep@main/"
   ];
   const SFX_MAP = {
-    wind_window:    "Windwindowhowling.mp3",
-    wind_howl:      "Windhowl.mp3",
-    wind_tunnel:    "Windy Tunnel.mp3",
-    steps_leaves:   "footsteps on leaves.mp3",
-    steps_wood:     "Footstepwoodstairs.mp3",
-    steps_iron:     "footstepironstairs.mp3",
-    steps_hallway:  "smallfootstepsinhallway.mp3",
-    steps_barefoot: "barefootsteps.mp3",
-    door_creak:     "doorcreaking.mp3",
-    door_knock:     "slowdoorknock.mp3",
-    night_crickets: "cricketnight.mp3",
-    forest_birds:   "SweetBirdSound.mp3",
-    owl_hoot:       "OwlHootingNoise.mp3"
+    wind_window:       "Windwindowhowling.mp3",
+    wind_howl:         "Windhowl.mp3",
+    wind_tunnel:       "Windy Tunnel.mp3",
+    steps_leaves:      "footsteps on leaves.mp3",
+    steps_leaves_near: "footsteps on leaves far to near.mp3",
+    steps_wood:        "Footstepwoodstairs.mp3",
+    steps_iron:        "footstepironstairs.mp3",
+    steps_hallway:     "smallfootstepsinhallway.mp3",
+    steps_barefoot:    "barefootsteps.mp3",
+    door_creak:        "doorcreaking.mp3",
+    door_knock:        "slowdoorknock.mp3",
+    night_crickets:    "cricketnight.mp3",
+    forest_birds:      "SweetBirdSound.mp3",
+    owl_hoot:          ["OwlHootingNoise.mp3", "OwlHootingNoise2.mp3"],
+    owl_hoot_2:        "OwlHootingNoise2.mp3",
+    waves_shore:       "beachwaves.mp3",
+    waves_seagulls:    "BeachWavesSeagulls.mp3",
+    thunder:           "thundersound.mp3"
   };
   const SFX_ALIASES = {
-    steps_forest: "steps_leaves",
-    steps_stairs: "steps_wood",
-    wind_draft: "wind_tunnel",
-    knock_soft: "door_knock",
-    crickets: "night_crickets",
-    birds: "forest_birds",
-    owl: "owl_hoot",
-    hallway: "steps_hallway",
-    barefoot: "steps_barefoot",
-    creak: "door_creak"
+    steps_forest:   "steps_leaves",
+    steps_approach: "steps_leaves_near",
+    steps_stairs:   "steps_wood",
+    wind_draft:     "wind_tunnel",
+    knock_soft:     "door_knock",
+    crickets:       "night_crickets",
+    birds:          "forest_birds",
+    owl:            "owl_hoot",
+    owl2:           "owl_hoot_2",
+    hallway:        "steps_hallway",
+    barefoot:       "steps_barefoot",
+    creak:          "door_creak",
+    waves:          "waves_shore",
+    lake_waves:     "waves_shore",
+    seagulls:       "waves_seagulls",
+    storm:          "thunder",
+    thunderstorm:   "thunder"
   };
 
   function resolveSfxFilename(key) {
@@ -69,8 +81,11 @@
     const raw = String(key).trim();
     if (!raw) return "";
     const low = raw.toLowerCase();
-    if (SFX_MAP[low]) return SFX_MAP[low];
-    if (SFX_ALIASES[low]) return SFX_MAP[SFX_ALIASES[low]];
+    const entry = SFX_MAP[low] || (SFX_ALIASES[low] ? SFX_MAP[SFX_ALIASES[low]] : null);
+    if (Array.isArray(entry)) {
+      return entry[Math.floor(Math.random() * entry.length)] || "";
+    }
+    if (entry) return entry;
     return raw.endsWith(".mp3") ? raw : raw + ".mp3";
   }
 
