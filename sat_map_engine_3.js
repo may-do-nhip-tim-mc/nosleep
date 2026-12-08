@@ -19,7 +19,6 @@
   function parseCoordsString(str) {
     if (!str) return null;
     const s = String(str).trim();
-    // DMS: 48°51'14"N, 87°12'08"W
     const dms = s.match(/(\d+(?:\.\d+)?)\s*[°]\s*(\d+(?:\.\d+)?)?\s*['′]?\s*(\d+(?:\.\d+)?)?\s*["″]?\s*([NSns])[,\s]+(\d+(?:\.\d+)?)\s*[°]\s*(\d+(?:\.\d+)?)?\s*['′]?\s*(\d+(?:\.\d+)?)?\s*["″]?\s*([EWew])/);
     if (dms) {
       let lat = parseFloat(dms[1]) + (parseFloat(dms[2] || 0) / 60) + (parseFloat(dms[3] || 0) / 3600);
@@ -28,7 +27,6 @@
       if (dms[8].toUpperCase() === "W") lng = -lng;
       return [lat, lng];
     }
-    // Decimal with optional N/S/E/W: 48.8539° N, 87.2022° W or 48.8539, -87.2022
     const dec = s.match(/(-?\d+(?:\.\d+)?)\s*°?\s*([NSns])?[,\s]+(-?\d+(?:\.\d+)?)\s*°?\s*([EWew])?/);
     if (dec) {
       let lat = parseFloat(dec[1]);
@@ -67,7 +65,7 @@
         }
       }
     }
-    return [48.8539, -87.2022]; // Default: North Shore Lake Superior, Hwy 17 Ontario
+    return [48.8539, -87.2022];
   }
 
   const CENTER = getInitialCenter();
@@ -119,6 +117,19 @@
     return "Cách " + km.toFixed(1) + "km";
   }
 
+  function fmtDuration(sec) {
+    const mins = Math.max(1, Math.round(sec / 60));
+    if (mins < 60) return mins + " phút";
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h}g ${m}p` : `${h} giờ`;
+  }
+
+  function pinDisplayName(p) {
+    const raw = String((p && p.name) ?? "").trim();
+    return raw || "???";
+  }
+
   const BIOMES = {
     urban:  { base: "#1a1f26", patch1: "#232a34", patch2: "#14181e", water: "#122130", rock: "#2f3742", grid: "rgba(160,178,200,.18)" },
     forest: { base: "#142018", patch1: "#1c2e21", patch2: "#0e1711", water: "#10212e", rock: "#2a312d", grid: "rgba(163,190,170,.16)" },
@@ -163,6 +174,8 @@
     .nm-hud-bl{position:absolute;bottom:8px;left:8px;background:rgba(12,16,18,.84);border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:2px 7px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:#cbd5e1;z-index:420;pointer-events:none}
     .nm-scale{display:inline-block;width:36px;height:4px;border-left:1.5px solid #e2e8f0;border-right:1.5px solid #e2e8f0;border-bottom:1.5px solid #e2e8f0;margin-right:5px;vertical-align:middle}
     .nm-arch-stamp{position:absolute;bottom:8px;right:8px;background:rgba(82,65,43,.92);border:1px solid #d4a359;color:#fef3c7;font-family:ui-monospace,monospace;font-size:10px;font-weight:700;padding:2px 7px;border-radius:5px;z-index:425;pointer-events:none}
+    .nm-route-pill{position:absolute;bottom:28px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,.92);border:1px solid #38bdf8;color:#e0f2fe;border-radius:999px;padding:4px 10px;font-size:11px;font-weight:600;display:flex;align-items:center;gap:8px;z-index:426;white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,.45)}
+    .nm-route-pill button{border:none;background:rgba(255,255,255,.14);color:#e2e8f0;border-radius:999px;width:18px;height:18px;font-size:10px;line-height:1;cursor:pointer;padding:0}
     .nm-slabel{position:absolute;transform:translate(-50%,-50%);font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:4px;pointer-events:none;white-space:nowrap;z-index:2}
     .nm-slabel.hwy{background:#fef3c7;color:#92400e;border:1px solid #d97706}
     .nm-slabel.road{background:rgba(255,255,255,.88);color:#334155;border:1px solid #cbd5e1}
@@ -174,10 +187,11 @@
     .nm-user.drift{animation:none;box-shadow:0 0 0 16px rgba(251,146,60,.26);border-color:#fed7aa;background:#fb923c}
     .nm-pin-wrap{position:relative;display:flex;align-items:center;justify-content:center;width:28px;height:28px;cursor:pointer}
     .nm-pin-ico{font-size:17px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.85));transition:transform .15s;line-height:1}
-    .nm-pin-wrap.sel .nm-pin-ico{transform:scale(1.28)}
+    .nm-pin-wrap.sel .nm-pin-ico{transform:scale(1.25)}
     .nm-pin-ring{position:absolute;width:28px;height:28px;border-radius:50%;border:2px solid #f59e0b;background:rgba(245,158,11,.16);display:none;box-sizing:border-box}
     .nm-pin-wrap.sel .nm-pin-ring{display:block}
     .nm-pin{position:absolute;transform:translate(-50%,-50%);cursor:pointer;z-index:6}
+    .nm-svg-tip{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);max-width:88%;background:rgba(15,20,24,.94);border:1px solid #303d45;border-radius:10px;padding:7px 10px;font-size:11.5px;color:#e5ece8;z-index:422;box-shadow:0 8px 20px rgba(0,0,0,.5)}
     .nm-lost{position:absolute;inset:0;background:rgba(10,12,14,.86);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;z-index:430;color:#fca5a5}
     .nm-body{padding:11px 12px}
     .nm-title{font-size:14px;font-weight:700;color:#f1f5f3;margin:0 0 3px}
@@ -194,6 +208,12 @@
     .nm-phead{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#edf4f0}
     .nm-pdist{font-family:ui-monospace,monospace;font-size:10.5px;color:#8fa39b;font-weight:600;white-space:nowrap}
     .nm-pnote{font-size:11.5px;color:#9eb0a8;margin-top:2px}
+    .nm-pop-title{font-weight:700;color:#f8fafc;font-size:12.5px;margin-bottom:2px}
+    .nm-pop-meta{font-size:10.5px;color:#94a3b8;margin-bottom:3px}
+    .nm-pop-note{font-size:11px;color:#cbd5e1;line-height:1.4;margin-bottom:4px}
+    .nm-pop-ll{font-family:ui-monospace,monospace;font-size:9.5px;color:#64748b}
+    .nm-pop-btn{margin-top:6px;width:100%;border:1px solid #3b82f6;background:#1d4ed8;color:#eff6ff;border-radius:7px;padding:4px 8px;font-size:11px;font-weight:600;cursor:pointer}
+    .nm-pop-btn.clear{border-color:#475569;background:#1e293b;color:#cbd5e1}
     /* Leaflet dark glass overrides */
     #north-map-root .leaflet-control-zoom{border:1px solid rgba(255,255,255,.16)!important;box-shadow:0 4px 12px rgba(0,0,0,.4)!important;margin-top:38px!important;margin-left:8px!important}
     #north-map-root .leaflet-control-zoom a{background:rgba(12,16,18,.84)!important;color:#e2e8f0!important;border-bottom:1px solid rgba(255,255,255,.12)!important;width:24px!important;height:24px!important;line-height:24px!important;font-size:14px!important}
@@ -201,8 +221,10 @@
     #north-map-root .leaflet-control-scale-line{background:rgba(12,16,18,.82)!important;color:#e2e8f0!important;border-color:#cbd5e1!important;font-family:ui-monospace,monospace!important;font-size:9.5px!important;padding:1px 5px!important}
     #north-map-root .leaflet-control-attribution{background:rgba(12,16,18,.65)!important;color:#94a3b8!important;font-size:8.5px!important;padding:0 4px!important}
     #north-map-root .leaflet-control-attribution a{color:#94a3b8!important}
-    #north-map-root .leaflet-popup-content-wrapper{background:#151c20;color:#e5ece8;border:1px solid #303d45;border-radius:10px;font-size:11.5px}
+    #north-map-root .leaflet-popup-content-wrapper{background:#151c20;color:#e5ece8;border:1px solid #303d45;border-radius:10px;font-size:11.5px;box-shadow:0 8px 24px rgba(0,0,0,.55)}
+    #north-map-root .leaflet-popup-content{margin:9px 11px;min-width:140px;max-width:225px}
     #north-map-root .leaflet-popup-tip{background:#151c20}
+    #north-map-root .leaflet-popup-close-button{color:#94a3b8!important;top:4px!important;right:5px!important}
     .nm-div-icon{background:transparent!important;border:none!important}
   `;
   root.innerHTML = "";
@@ -213,11 +235,13 @@
     : (M.biome === "urban" ? "road" : "satellite");
   let isArchive = false;
   let selectedPin = -1;
+  let routedPin = -1;
   let useRealMap = false;
   let lMap = null;
   let tileGroups = {};
   let activeTileGroup = null;
   let overlayGroup = null;
+  let routeGroup = null;
   let pinMarkersLeaflet = [];
   let userLatLng = resolvePoint(M.userPos);
   const pins = Array.isArray(M.pins) ? M.pins : [];
@@ -228,7 +252,6 @@
   shell.className = "nm-shell";
   root.appendChild(shell);
 
-  // Build persistent DOM skeleton so Leaflet map survives toolbar/pin clicks without flashing
   const roadBtnLabel = isBunkerMode ? "📐 Sơ đồ" : "🛣️ Bản đồ";
   shell.innerHTML = `
     <div class="nm-head">
@@ -250,6 +273,7 @@
       <div class="nm-hud-tr">▲<br>N</div>
       <div class="nm-hud-bl" data-role="svgscale"><span class="nm-scale"></span>${esc(M.scale || "500m")}</div>
       <div class="nm-arch-stamp" data-role="archstamp" style="display:none">ARCHIVE • ${esc(M.archiveYear || "")}</div>
+      <div class="nm-route-pill" data-role="routepill" style="display:none"></div>
       <div class="nm-lost" data-role="lostoverlay" style="display:none">
         <div style="font-size:18px;margin-bottom:4px">🚫</div>
         <div style="font-weight:700;font-size:12.5px">KHÔNG THỂ ĐỊNH VỊ GPS</div>
@@ -271,9 +295,25 @@
   const elSvgWrap = shell.querySelector('[data-role="svgwrap"]');
   const elSvgScale = shell.querySelector('[data-role="svgscale"]');
   const elArchStamp = shell.querySelector('[data-role="archstamp"]');
+  const elRoutePill = shell.querySelector('[data-role="routepill"]');
   const elLost = shell.querySelector('[data-role="lostoverlay"]');
   const elNoteBox = shell.querySelector('[data-role="notebox"]');
   const elPinList = shell.querySelector('[data-role="pinlist"]');
+
+  function pinPopupHtml(p, i, pLL) {
+    const name = pinDisplayName(p);
+    const distText = p.dist || (userLatLng && pLL ? fmtDist(haversineKm(userLatLng, pLL)) : "");
+    const meta = [p.type, distText].filter(Boolean).join(" • ");
+    const canRoute = Boolean(userLatLng && pLL && !isBunkerMode && M.signal !== "lost");
+    const isRouted = routedPin === i;
+    return `
+      <div class="nm-pop-title">${esc(p.icon || "📍")} ${esc(name)}</div>
+      ${meta ? `<div class="nm-pop-meta">${esc(meta)}</div>` : ""}
+      ${p.note ? `<div class="nm-pop-note">${esc(p.note)}</div>` : ""}
+      ${pLL ? `<div class="nm-pop-ll">${pLL[0].toFixed(5)}°, ${pLL[1].toFixed(5)}°</div>` : ""}
+      ${canRoute ? `<button class="nm-pop-btn ${isRouted ? "clear" : ""}" type="button" data-route-pin="${i}">${isRouted ? "✕ Ẩn đường xe" : "🧭 Chỉ đường theo tuyến phố"}</button>` : ""}
+    `;
+  }
 
   function updateToolbarAndMeta() {
     const isRoad = layer === "road" && !isArchive;
@@ -302,12 +342,88 @@
       const distText = p.dist || (userLatLng && pinLatLngs[i] ? fmtDist(haversineKm(userLatLng, pinLatLngs[i])) : "");
       return `<div class="nm-pcard ${selectedPin === i ? "sel" : ""}" data-pin="${i}">
         <div class="nm-phead">
-          <span>${esc(p.icon || "📍")} ${esc(p.name)} ${p.type ? `<span style="color:#8fa39b;font-weight:500">• ${esc(p.type)}</span>` : ""}</span>
+          <span>${esc(p.icon || "📍")} ${esc(pinDisplayName(p))} ${p.type ? `<span style="color:#8fa39b;font-weight:500">• ${esc(p.type)}</span>` : ""}</span>
           ${distText ? `<span class="nm-pdist">${esc(distText)}</span>` : ""}
         </div>
         ${p.note ? `<div class="nm-pnote">${esc(p.note)}</div>` : ""}
       </div>`;
     }).join("");
+  }
+
+  function syncLeafletSelection() {
+    pinMarkersLeaflet.forEach((m, i) => {
+      if (!m) return;
+      const el = m.getElement();
+      if (el) {
+        const w = el.querySelector(".nm-pin-wrap");
+        if (w) w.classList.toggle("sel", selectedPin === i);
+      }
+      m.setZIndexOffset(selectedPin === i ? 650 : 300);
+    });
+  }
+
+  function clearRoadRoute() {
+    routedPin = -1;
+    if (routeGroup) routeGroup.clearLayers();
+    elRoutePill.style.display = "none";
+    elRoutePill.innerHTML = "";
+    pinMarkersLeaflet.forEach((m, i) => {
+      if (m && pins[i]) m.setPopupContent(pinPopupHtml(pins[i], i, pinLatLngs[i]));
+    });
+  }
+
+  function fetchRealRoadRoute(pinIdx) {
+    if (!lMap || !window.L || !routeGroup || !userLatLng || !pinLatLngs[pinIdx]) return;
+    const L = window.L;
+    const dest = pinLatLngs[pinIdx];
+
+    if (routedPin === pinIdx) {
+      clearRoadRoute();
+      return;
+    }
+
+    routedPin = pinIdx;
+    routeGroup.clearLayers();
+    elRoutePill.style.display = "flex";
+    elRoutePill.innerHTML = `<span>⏳ Đang dò tuyến đường xe...</span><button type="button" data-clear-route="1">✕</button>`;
+
+    const url = `https://router.project-osrm.org/route/v1/driving/${userLatLng[1]},${userLatLng[0]};${dest[1]},${dest[0]}?overview=full&geometries=geojson`;
+
+    fetch(url)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
+      .then((data) => {
+        if (routedPin !== pinIdx) return;
+        const route = data && data.routes && data.routes[0];
+        if (!route || !route.geometry || !Array.isArray(route.geometry.coordinates) || route.geometry.coordinates.length < 2) {
+          throw new Error("No road route");
+        }
+        const latLngs = route.geometry.coordinates.map((c) => [c[1], c[0]]);
+        const km = route.distance / 1000;
+        const endPt = latLngs[latLngs.length - 1];
+        const gapToPinKm = haversineKm(endPt, dest) || 0;
+
+        L.polyline(latLngs, { color: "#ffffff", weight: 7, opacity: 0.85, lineCap: "round", lineJoin: "round" }).addTo(routeGroup);
+        L.polyline(latLngs, { color: "#2563eb", weight: 4.5, opacity: 0.96, lineCap: "round", lineJoin: "round" }).addTo(routeGroup);
+
+        const distStr = km < 1 ? `${Math.round(route.distance)}m` : `${km.toFixed(1)} km`;
+        const durStr = fmtDuration(route.duration);
+        const tailNote = gapToPinKm > 0.35 ? ` • Hết đường xe cách ${gapToPinKm.toFixed(1)} km` : "";
+        elRoutePill.innerHTML = `<span>🚗 ${esc(distStr)} • ${esc(durStr)}${esc(tailNote)}</span><button type="button" data-clear-route="1">✕</button>`;
+
+        lMap.fitBounds(L.latLngBounds(latLngs.concat([userLatLng, dest])), { padding: [42, 42], maxZoom: 16 });
+        if (pinMarkersLeaflet[pinIdx]) {
+          pinMarkersLeaflet[pinIdx].setPopupContent(pinPopupHtml(pins[pinIdx], pinIdx, dest));
+          pinMarkersLeaflet[pinIdx].closePopup();
+        }
+      })
+      .catch(() => {
+        if (routedPin !== pinIdx) return;
+        routedPin = -1;
+        elRoutePill.innerHTML = `<span>Không có tuyến đường xe phù hợp</span><button type="button" data-clear-route="1">✕</button>`;
+        if (pinMarkersLeaflet[pinIdx]) {
+          pinMarkersLeaflet[pinIdx].setPopupContent(pinPopupHtml(pins[pinIdx], pinIdx, dest));
+        }
+      });
   }
 
   // ==================== FALLBACK / BUNKER SVG RENDERER ====================
@@ -334,12 +450,6 @@
     }
     return [50, 50];
   }
-
-  const ptSvg = (p) => {
-    const xy = resolvePctXY(p);
-    return `${(xy[0] * 4.6).toFixed(1)},${(xy[1] * 2.85).toFixed(1)}`;
-  };
-  const polyLineSvg = (arr) => (Array.isArray(arr) && arr.length > 1 ? arr.map(ptSvg).join(" ") : "");
 
   function renderSvgFallback() {
     elLeaflet.style.display = "none";
@@ -420,14 +530,6 @@
         </g>`;
     }
 
-    const solidPts = polyLineSvg(M.trail && M.trail.solid);
-    const dashedPts = polyLineSvg(M.trail && M.trail.dashed);
-    const walkedPts = polyLineSvg(M.trail && M.trail.walked);
-    const trailLayer = `
-      ${solidPts ? `<polyline points="${solidPts}" fill="none" stroke="${isRoad ? "#64748b" : "#d4a359"}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>` : ""}
-      ${dashedPts ? `<polyline points="${dashedPts}" fill="none" stroke="${isRoad ? "#dc2626" : "#f87171"}" stroke-width="2" stroke-dasharray="5,5" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>` : ""}
-      ${walkedPts ? `<polyline points="${walkedPts}" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/>` : ""}`;
-
     let anomLayer = "";
     const A = M.anomaly;
     if (A && A.type && A.type !== "none") {
@@ -466,13 +568,22 @@
       ? pins.map((p, i) => {
           const pXY = resolvePctXY(p);
           return `
-          <div class="nm-pin" data-pin="${i}" style="left:${pXY[0].toFixed(1)}%;top:${pXY[1].toFixed(1)}%" title="${esc(p.name)}">
+          <div class="nm-pin" data-pin="${i}" style="left:${pXY[0].toFixed(1)}%;top:${pXY[1].toFixed(1)}%" title="${esc(pinDisplayName(p))}">
             <div class="nm-pin-wrap ${selectedPin === i ? "sel" : ""}"><div class="nm-pin-ring"></div><span class="nm-pin-ico">${esc(p.icon || "📍")}</span></div>
           </div>`;
         }).join("")
       : "";
 
-    elSvgWrap.innerHTML = `<svg class="nm-svg" viewBox="0 0 460 285" preserveAspectRatio="xMidYMid slice">${bgLayer}${trailLayer}${anomLayer}</svg>${labelHtml}${userDot}${pinMarkers}`;
+    const selPinObj = !showLost && selectedPin >= 0 && pins[selectedPin] ? pins[selectedPin] : null;
+    const svgTip = selPinObj
+      ? `<div class="nm-svg-tip">
+          <div class="nm-pop-title">${esc(selPinObj.icon || "📍")} ${esc(pinDisplayName(selPinObj))}</div>
+          ${selPinObj.type || selPinObj.dist ? `<div class="nm-pop-meta">${esc([selPinObj.type, selPinObj.dist].filter(Boolean).join(" • "))}</div>` : ""}
+          ${selPinObj.note ? `<div class="nm-pop-note">${esc(selPinObj.note)}</div>` : ""}
+        </div>`
+      : "";
+
+    elSvgWrap.innerHTML = `<svg class="nm-svg" viewBox="0 0 460 285" preserveAspectRatio="xMidYMid slice">${bgLayer}${anomLayer}</svg>${labelHtml}${userDot}${pinMarkers}${svgTip}`;
   }
 
   // ==================== REAL LEAFLET MAP ENGINE ====================
@@ -492,34 +603,7 @@
     pinMarkersLeaflet = [];
     const isRoad = layer === "road" && !isArchive;
 
-    // 1. Trails & Routes (with crisp outer casing so routes pop on both Street & Satellite maps)
-    const drawTrail = (pts, opts, casingOpts) => {
-      if (!Array.isArray(pts) || pts.length < 2) return;
-      const resolved = pts.map(resolvePoint).filter(Boolean);
-      if (resolved.length >= 2) {
-        if (casingOpts) L.polyline(resolved, casingOpts).addTo(overlayGroup);
-        L.polyline(resolved, opts).addTo(overlayGroup);
-      }
-    };
-    if (M.trail) {
-      drawTrail(
-        M.trail.solid,
-        { color: isRoad ? "#2563eb" : "#f59e0b", weight: 3.6, opacity: 0.92, lineCap: "round", lineJoin: "round" },
-        { color: isRoad ? "#ffffff" : "#0b0e11", weight: 6, opacity: 0.72, lineCap: "round", lineJoin: "round" }
-      );
-      drawTrail(
-        M.trail.dashed,
-        { color: "#ef4444", weight: 2.8, dashArray: "6,6", opacity: 0.95, lineCap: "round" },
-        { color: "#0b0e11", weight: 4.8, dashArray: "6,6", opacity: 0.45, lineCap: "round" }
-      );
-      drawTrail(
-        M.trail.walked,
-        { color: "#0ea5e9", weight: 4, opacity: 0.98, lineCap: "round", lineJoin: "round" },
-        { color: "#ffffff", weight: 6.4, opacity: 0.8, lineCap: "round", lineJoin: "round" }
-      );
-    }
-
-    // 2. Anomaly
+    // 1. Anomaly footprint (no straight crow-flies lines drawn!)
     const A = M.anomaly;
     if (A && A.type && A.type !== "none") {
       const aLL = resolvePoint(A);
@@ -542,7 +626,7 @@
       }
     }
 
-    // 3. User live GPS dot
+    // 2. User live GPS dot
     if (userLatLng && !isArchive && M.signal !== "lost") {
       const uIcon = L.divIcon({
         className: "nm-div-icon",
@@ -551,11 +635,11 @@
         iconAnchor: [7, 7]
       });
       L.marker(userLatLng, { icon: uIcon, zIndexOffset: 500 })
-        .bindPopup(`<b>${esc((M.userPos && M.userPos.label) || "Vị trí hiện tại")}</b><br><span style="font-family:monospace">${userLatLng[0].toFixed(5)}°, ${userLatLng[1].toFixed(5)}°</span>`)
+        .bindPopup(`<div class="nm-pop-title">${esc((M.userPos && M.userPos.label) || "Vị trí hiện tại")}</div><div class="nm-pop-ll">${userLatLng[0].toFixed(5)}°, ${userLatLng[1].toFixed(5)}°</div>`)
         .addTo(overlayGroup);
     }
 
-    // 4. Clickable Pins
+    // 3. Clickable Pins with instant Name / "???" Popup + optional Real Road Routing
     pins.forEach((p, i) => {
       const pLL = pinLatLngs[i];
       if (!pLL) return;
@@ -565,12 +649,14 @@
         iconSize: [28, 28],
         iconAnchor: [14, 14]
       });
-      const marker = L.marker(pLL, { icon: pIcon, zIndexOffset: selectedPin === i ? 650 : 300 }).addTo(overlayGroup);
+      const marker = L.marker(pLL, { icon: pIcon, zIndexOffset: selectedPin === i ? 650 : 300 })
+        .bindPopup(pinPopupHtml(p, i, pLL), { offset: [0, -8] })
+        .addTo(overlayGroup);
+
       marker.on("click", () => {
-        selectedPin = selectedPin === i ? -1 : i;
+        selectedPin = i;
         updateToolbarAndMeta();
-        drawLeafletOverlays();
-        if (selectedPin >= 0) lMap.panTo(pLL, { animate: true });
+        syncLeafletSelection();
       });
       pinMarkersLeaflet[i] = marker;
     });
@@ -593,7 +679,7 @@
 
     L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(lMap);
 
-    // Tile Layer 1: Road (Esri World Street Map — 100% free, NO API key, clean Google-Maps-like roads/parks/water/labels)
+    // Tile Layer 1: Esri World Street Map (Free, no API key, fallback OSM)
     const roadTile = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
       maxNativeZoom: 18,
       maxZoom: 19,
@@ -608,7 +694,7 @@
     });
     tileGroups.road = L.layerGroup([roadTile]);
 
-    // Tile Layer 2: Real Satellite Hybrid (Esri World Imagery + Real Roads & Place Labels — NO API key)
+    // Tile Layer 2: Real Satellite Hybrid (Esri World Imagery + Roads & Place Labels)
     const satImg = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
       maxNativeZoom: 17,
       maxZoom: 19,
@@ -626,7 +712,7 @@
     });
     tileGroups.satellite = L.layerGroup([satImg, satRoads, satLabels]);
 
-    // Tile Layer 3: Archive Vintage Satellite (Raw Imagery without modern labels)
+    // Tile Layer 3: Archive Vintage Satellite (Raw Imagery without labels)
     const archImg = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
       maxNativeZoom: 17,
       maxZoom: 19,
@@ -634,7 +720,7 @@
     });
     tileGroups.archive = L.layerGroup([archImg]);
 
-    // Tile Layer 4: Real Topographic Relief & Terrain (Esri World Topo Map — NO API key, reliable in iframes)
+    // Tile Layer 4: Esri World Topo Map
     const topoImg = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
       maxNativeZoom: 18,
       maxZoom: 19,
@@ -642,10 +728,10 @@
     });
     tileGroups.topo = L.layerGroup([topoImg]);
 
+    routeGroup = L.layerGroup().addTo(lMap);
     overlayGroup = L.layerGroup().addTo(lMap);
     applyLeafletLayer();
 
-    // Auto-fit bounds cleanly if multiple geographic points exist and zoom wasn't rigidly forced
     const allPts = [];
     if (userLatLng) allPts.push(userLatLng);
     pinLatLngs.forEach((p) => { if (p) allPts.push(p); });
@@ -666,7 +752,6 @@
       initLeaflet();
       return;
     }
-    // Load Leaflet CSS + JS cleanly from jsDelivr with automatic SVG fallback if offline/blocked
     if (!document.getElementById("nm-leaflet-css")) {
       const link = document.createElement("link");
       link.id = "nm-leaflet-css";
@@ -697,6 +782,16 @@
   }
 
   shell.addEventListener("click", (e) => {
+    const cr = e.target.closest("[data-clear-route]");
+    if (cr) {
+      clearRoadRoute();
+      return;
+    }
+    const rb = e.target.closest("[data-route-pin]");
+    if (rb) {
+      fetchRealRoadRoute(Number(rb.dataset.routePin));
+      return;
+    }
     const lb = e.target.closest("[data-layer]");
     if (lb) {
       isArchive = false;
@@ -723,9 +818,12 @@
       selectedPin = selectedPin === idx ? -1 : idx;
       updateToolbarAndMeta();
       if (useRealMap) {
-        drawLeafletOverlays();
+        syncLeafletSelection();
         if (selectedPin >= 0 && pinLatLngs[idx] && lMap) {
           lMap.panTo(pinLatLngs[idx], { animate: true });
+          if (pinMarkersLeaflet[idx]) pinMarkersLeaflet[idx].openPopup();
+        } else if (lMap) {
+          lMap.closePopup();
         }
       } else {
         renderSvgFallback();
