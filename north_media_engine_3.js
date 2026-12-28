@@ -98,6 +98,7 @@
   }
 
   // Normalize single sfx, shorthand (sfx + bgSfx), or explicit layers[] into up to 3 clean tracks
+  // Calibrated audible volume levels: bg far=0.52, mid=0.62, near=0.72 | fg near=0.95, mid=0.78, far=0.58
   function normalizeLayers(spec) {
     if (!spec) return [];
     const out = [];
@@ -106,7 +107,7 @@
         if (!item) return;
         if (typeof item === "string") {
           const f = resolveSfxFilename(item);
-          if (f) out.push({ key: item, file: f, role: idx === 0 ? "fg" : "bg", dist: idx === 0 ? "near" : "far", vol: idx === 0 ? 0.85 : 0.32, delay: 0, loop: false });
+          if (f) out.push({ key: item, file: f, role: idx === 0 ? "fg" : "bg", dist: idx === 0 ? "near" : "far", vol: idx === 0 ? 0.95 : 0.52, delay: 0, loop: false });
           return;
         }
         const k = item.key || item.sfx || "";
@@ -114,13 +115,15 @@
         if (!f) return;
         const role = item.role === "bg" || item.role === "ambient" ? "bg" : "fg";
         const dist = ["near", "mid", "far"].includes(item.dist) ? item.dist : (role === "bg" ? "far" : "near");
-        const defaultVol = role === "bg" ? (dist === "far" ? 0.30 : 0.44) : (dist === "far" ? 0.48 : dist === "mid" ? 0.68 : 0.86);
+        const defaultVol = role === "bg"
+          ? (dist === "far" ? 0.52 : dist === "mid" ? 0.62 : 0.72)
+          : (dist === "far" ? 0.58 : dist === "mid" ? 0.78 : 0.95);
         out.push({
           key: k,
           file: f,
           role,
           dist,
-          vol: Math.max(0.08, Math.min(1, Number(item.vol ?? defaultVol))),
+          vol: Math.max(0.1, Math.min(1, Number(item.vol ?? defaultVol))),
           delay: Math.max(0, Math.min(8, Number(item.delay ?? 0))),
           loop: item.loop != null ? Boolean(item.loop) : (role === "bg")
         });
@@ -135,27 +138,27 @@
 
     if (bgFile) {
       const bgDist = ["near", "mid", "far"].includes(spec.bgDist) ? spec.bgDist : "far";
-      const defBgVol = bgDist === "far" ? 0.30 : bgDist === "mid" ? 0.44 : 0.56;
+      const defBgVol = bgDist === "far" ? 0.52 : bgDist === "mid" ? 0.62 : 0.72;
       out.push({
         key: bgKey,
         file: bgFile,
         role: "bg",
         dist: bgDist,
-        vol: Math.max(0.08, Math.min(1, Number(spec.bgVol ?? defBgVol))),
+        vol: Math.max(0.1, Math.min(1, Number(spec.bgVol ?? defBgVol))),
         delay: 0,
         loop: spec.bgLoop != null ? Boolean(spec.bgLoop) : true
       });
     }
     if (fgFile) {
       const fgDist = ["near", "mid", "far"].includes(spec.sfxDist || spec.dist) ? (spec.sfxDist || spec.dist) : "near";
-      const defFgVol = fgDist === "far" ? 0.46 : fgDist === "mid" ? 0.68 : 0.86;
+      const defFgVol = fgDist === "far" ? 0.58 : fgDist === "mid" ? 0.78 : 0.95;
       const defaultDelay = bgFile ? 0.85 : 0;
       out.push({
         key: fgKey,
         file: fgFile,
         role: "fg",
         dist: fgDist,
-        vol: Math.max(0.08, Math.min(1, Number(spec.vol ?? defFgVol))),
+        vol: Math.max(0.1, Math.min(1, Number(spec.vol ?? defFgVol))),
         delay: Math.max(0, Math.min(8, Number(spec.sfxDelay ?? spec.delay ?? defaultDelay))),
         loop: Boolean(spec.loop)
       });
@@ -167,27 +170,24 @@
     return layers.map((l) => `${l.key}:${l.role}:${l.dist}`).join("|");
   }
 
-  // ================= MULTI-LAYER AUDIO ENGINE (Web Audio + HTML5 Fallback) =================
+  // ================= MULTI-LAYER AUDIO ENGINE (Safe Web Audio + HTML5 Fallback) =================
   let audioCtx = null;
-  let activeSession = null; // { id, sig, tracks[], timers[], fadeTimer, keepLooping }
+  let activeSession = null;
   let playingSig = "";
   let sfxState = "idle"; // "idle" | "playing" | "blocked" | "error"
   let onSfxStateChange = null;
   let sessionSeq = 0;
 
-  function ensureAudioCtx() {
-    if (audioCtx) {
-      if (audioCtx.state === "suspended") {
-        try { audioCtx.resume(); } catch (_) {}
-      }
-      return audioCtx;
-    }
+  function ensureRunningAudioCtx() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return null;
     try {
-      audioCtx = new Ctx();
-      if (audioCtx.state === "suspended") audioCtx.resume();
-      return audioCtx;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      // Only route through Web Audio if context is actively running (prevents silent playback)
+      return audioCtx.state === "running" ? audioCtx : null;
     } catch (_) {
       return null;
     }
@@ -206,15 +206,9 @@
             tr.audio.currentTime = 0;
           } catch (_) {}
         }
-        if (tr.source) {
-          try { tr.source.disconnect(); } catch (_) {}
-        }
-        if (tr.filter) {
-          try { tr.filter.disconnect(); } catch (_) {}
-        }
-        if (tr.gain) {
-          try { tr.gain.disconnect(); } catch (_) {}
-        }
+        if (tr.source) { try { tr.source.disconnect(); } catch (_) {} }
+        if (tr.filter) { try { tr.filter.disconnect(); } catch (_) {} }
+        if (tr.gain)   { try { tr.gain.disconnect();   } catch (_) {} }
       });
     }
     playingSig = "";
@@ -264,7 +258,6 @@
 
     const sig = makeSignature(layers);
     const keepLooping = Boolean(opts && opts.loopAll);
-    const ctx = ensureAudioCtx();
     const sess = {
       id: ++sessionSeq,
       sig,
@@ -287,7 +280,6 @@
         sess.fgEnded += 1;
         if (sess.fgEnded >= sess.fgTotal) {
           if (sess.hasBgLoop && !sess.keepLooping) {
-            // Let ambient bed breathe 1.6s after foreground finishes, then fade out cleanly
             const tailTimer = setTimeout(() => fadeOutAndStop(sess, 1300), 1600);
             sess.timers.push(tailTimer);
           } else if (!sess.hasBgLoop && !sess.keepLooping) {
@@ -316,6 +308,13 @@
       const startTrack = () => {
         if (!activeSession || activeSession.id !== sess.id) return;
         let baseIdx = 0;
+        let allowCors = true;
+
+        const disconnectNodes = () => {
+          if (tr.source) { try { tr.source.disconnect(); } catch (_) {} tr.source = null; }
+          if (tr.filter) { try { tr.filter.disconnect(); } catch (_) {} tr.filter = null; }
+          if (tr.gain)   { try { tr.gain.disconnect();   } catch (_) {} tr.gain = null; }
+        };
 
         const tryLoad = () => {
           if (!activeSession || activeSession.id !== sess.id) return;
@@ -331,23 +330,25 @@
           }
 
           const url = SFX_BASES[baseIdx] + encodeURIComponent(layer.file);
+          const ctx = allowCors ? ensureRunningAudioCtx() : null;
+          const needFilter = Boolean(ctx && (layer.dist === "far" || layer.dist === "mid" || layer.role === "bg"));
+
           const audio = new Audio();
-          audio.crossOrigin = "anonymous";
+          if (needFilter) audio.crossOrigin = "anonymous";
           audio.preload = "auto";
           audio.loop = layer.loop;
           audio.src = url;
           tr.audio = audio;
 
-          // Wire Web Audio spatial filter (low-pass for distant/muffled feel + gentle fade-in for bg)
           let wiredWebAudio = false;
-          if (ctx) {
+          if (needFilter && ctx) {
             try {
               const source = ctx.createMediaElementSource(audio);
               const gain = ctx.createGain();
               const now = ctx.currentTime;
               if (layer.role === "bg") {
-                gain.gain.setValueAtTime(0.01, now);
-                gain.gain.linearRampToValueAtTime(layer.vol, now + 0.45);
+                gain.gain.setValueAtTime(0.05, now);
+                gain.gain.linearRampToValueAtTime(layer.vol, now + 0.4);
               } else {
                 gain.gain.setValueAtTime(layer.vol, now);
               }
@@ -355,8 +356,8 @@
               if (layer.dist === "far" || layer.dist === "mid") {
                 const filter = ctx.createBiquadFilter();
                 filter.type = "lowpass";
-                filter.frequency.setValueAtTime(layer.dist === "far" ? 1350 : 2750, now);
-                filter.Q.setValueAtTime(0.7, now);
+                filter.frequency.setValueAtTime(layer.dist === "far" ? 2200 : 3600, now);
+                filter.Q.setValueAtTime(0.65, now);
                 source.connect(filter);
                 filter.connect(gain);
                 tr.filter = filter;
@@ -369,11 +370,12 @@
               audio.volume = 1;
               wiredWebAudio = true;
             } catch (_) {
+              disconnectNodes();
               wiredWebAudio = false;
             }
           }
           if (!wiredWebAudio) {
-            audio.volume = Math.max(0.05, Math.min(1, layer.vol));
+            audio.volume = Math.max(0.08, Math.min(1, layer.vol));
           }
 
           audio.addEventListener("ended", () => {
@@ -383,11 +385,16 @@
 
           audio.addEventListener("error", () => {
             if (!activeSession || activeSession.id !== sess.id || tr.audio !== audio) return;
-            if (tr.source) { try { tr.source.disconnect(); } catch (_) {} tr.source = null; }
-            if (tr.filter) { try { tr.filter.disconnect(); } catch (_) {} tr.filter = null; }
-            if (tr.gain) { try { tr.gain.disconnect(); } catch (_) {} tr.gain = null; }
-            baseIdx += 1;
-            tryLoad();
+            disconnectNodes();
+            if (needFilter && allowCors) {
+              // Retry same URL cleanly without CORS/WebAudio first
+              allowCors = false;
+              tryLoad();
+            } else {
+              allowCors = true;
+              baseIdx += 1;
+              tryLoad();
+            }
           });
 
           const p = audio.play();
@@ -404,11 +411,15 @@
                 sfxState = "blocked";
                 if (onSfxStateChange) onSfxStateChange();
               } else {
-                if (tr.source) { try { tr.source.disconnect(); } catch (_) {} tr.source = null; }
-                if (tr.filter) { try { tr.filter.disconnect(); } catch (_) {} tr.filter = null; }
-                if (tr.gain) { try { tr.gain.disconnect(); } catch (_) {} tr.gain = null; }
-                baseIdx += 1;
-                tryLoad();
+                disconnectNodes();
+                if (needFilter && allowCors) {
+                  allowCors = false;
+                  tryLoad();
+                } else {
+                  allowCors = true;
+                  baseIdx += 1;
+                  tryLoad();
+                }
               }
             });
           } else {
