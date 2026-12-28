@@ -31,7 +31,7 @@
     return n.toLocaleString("vi-VN");
   };
 
-  // ================= SFX LIBRARY (18 Exact GitHub Files) =================
+  // ================= SFX LIBRARY (19 Exact GitHub Files) =================
   const SFX_BASES = [
     "https://cdn.jsdelivr.net/gh/may-do-nhip-tim-mc/nosleep@main/sfx/",
     "https://cdn.jsdelivr.net/gh/may-do-nhip-tim-mc/nosleep@main/"
@@ -50,6 +50,7 @@
     door_creak:        "doorcreaking.mp3",
     door_knock:        "slowdoorknock.mp3",
     clock_wind:        "rachet3times.mp3",
+    tv_static:         "tv_noise.mp3",
     waves_shore:       "beachwaves.mp3",
     waves_seagulls:    "BeachWavesSeagulls.mp3",
     night_crickets:    "cricketnight.mp3",
@@ -80,7 +81,14 @@
     rachet3times:   "clock_wind",
     clockwork:      "clock_wind",
     wind_up:        "clock_wind",
-    day_cot:        "clock_wind"
+    day_cot:        "clock_wind",
+    tv_noise:       "tv_static",
+    radio_static:   "tv_static",
+    signal_lost:    "tv_static"
+  };
+  // Per-file safety overrides (e.g. tv_noise.mp3 has an opening beep: never loop, cap volume at 0.68)
+  const FILE_OVERRIDES = {
+    "tv_noise.mp3": { noLoop: true, maxVol: 0.68 }
   };
 
   function resolveSfxFilename(key) {
@@ -163,7 +171,15 @@
         loop: Boolean(spec.loop)
       });
     }
-    return out;
+    return out.map((l) => {
+      const ov = FILE_OVERRIDES[l.file];
+      if (!ov) return l;
+      return {
+        ...l,
+        loop: ov.noLoop ? false : l.loop,
+        vol: ov.maxVol != null ? Math.min(l.vol, ov.maxVol) : l.vol
+      };
+    });
   }
 
   function makeSignature(layers) {
