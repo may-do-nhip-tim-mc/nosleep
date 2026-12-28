@@ -562,9 +562,7 @@
     .sfx-play{flex-shrink:0;width:36px;height:36px;border-radius:50%;border:1px solid rgba(148,163,184,.35);background:rgba(24,30,38,.92);color:#e2e8f0;font-size:13px;display:flex;align-items:center;justify-content:center;cursor:pointer}
     .sfx-play.on{border-color:#60a5fa;background:rgba(37,99,235,.28);color:#eff6ff}
     .sfx-info{min-width:0;flex:1}
-    .sfx-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:2px}
-    .sfx-lbl{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;font-weight:700;color:#94a3b8;letter-spacing:.3px}
-    .sfx-mix-tag{font-family:ui-monospace,monospace;font-size:9.5px;color:#93c5fd;background:rgba(37,99,235,.16);border:1px solid rgba(96,165,250,.32);border-radius:999px;padding:1px 6px;flex-shrink:0}
+    .sfx-lbl{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;font-weight:700;color:#94a3b8;letter-spacing:.3px;margin-bottom:2px}
     .sfx-cap{font-size:12.5px;color:#e5ebf0;line-height:1.42}
     .sfx-sub{font-size:10.5px;color:#64748b;margin-top:3px;font-family:ui-monospace,monospace}
     .sfx-bars{display:inline-flex;align-items:center;gap:2px;height:12px;vertical-align:middle;margin-right:4px}
@@ -584,7 +582,6 @@
     const layers = normalizeLayers(D);
     const isGlitch = Boolean(D.glitch);
     const loopAll = Boolean(D.loop);
-    const isLayered = layers.length > 1;
 
     function renderSfxCard() {
       const isPlaying = sfxState === "playing";
@@ -600,10 +597,7 @@
         <div class="sfx-card ${isGlitch ? "glitch" : ""}" data-sfx-toggle="1">
           <button class="sfx-play ${isPlaying ? "on" : ""}" type="button" aria-label="Phát âm thanh">${isPlaying ? "■" : "▶"}</button>
           <div class="sfx-info">
-            <div class="sfx-head">
-              <div class="sfx-lbl">🎧 ${esc(D.label || "Âm thanh hiện trường")}</div>
-              ${isLayered ? `<span class="sfx-mix-tag">${layers.length} lớp âm</span>` : ""}
-            </div>
+            <div class="sfx-lbl">🎧 ${esc(D.label || "Âm thanh hiện trường")}</div>
             ${D.caption ? `<div class="sfx-cap">${esc(D.caption)}</div>` : ""}
             <div class="sfx-sub">${statusText}</div>
           </div>
