@@ -31,7 +31,7 @@
     return n.toLocaleString("vi-VN");
   };
 
-  // ================= SFX LIBRARY (Exact GitHub filenames) =================
+  // ================= SFX LIBRARY (18 Exact GitHub Files) =================
   const SFX_BASES = [
     "https://cdn.jsdelivr.net/gh/may-do-nhip-tim-mc/nosleep@main/sfx/",
     "https://cdn.jsdelivr.net/gh/may-do-nhip-tim-mc/nosleep@main/"
@@ -40,6 +40,7 @@
     wind_window:       "Windwindowhowling.mp3",
     wind_howl:         "Windhowl.mp3",
     wind_tunnel:       "Windy Tunnel.mp3",
+    thunder:           "thundersound.mp3",
     steps_leaves:      "footsteps on leaves.mp3",
     steps_leaves_near: "footsteps on leaves far to near.mp3",
     steps_wood:        "Footstepwoodstairs.mp3",
@@ -48,13 +49,13 @@
     steps_barefoot:    "barefootsteps.mp3",
     door_creak:        "doorcreaking.mp3",
     door_knock:        "slowdoorknock.mp3",
+    clock_wind:        "rachet3times.mp3",
+    waves_shore:       "beachwaves.mp3",
+    waves_seagulls:    "BeachWavesSeagulls.mp3",
     night_crickets:    "cricketnight.mp3",
     forest_birds:      "SweetBirdSound.mp3",
     owl_hoot:          ["OwlHootingNoise.mp3", "OwlHootingNoise2.mp3"],
-    owl_hoot_2:        "OwlHootingNoise2.mp3",
-    waves_shore:       "beachwaves.mp3",
-    waves_seagulls:    "BeachWavesSeagulls.mp3",
-    thunder:           "thundersound.mp3"
+    owl_hoot_2:        "OwlHootingNoise2.mp3"
   };
   const SFX_ALIASES = {
     steps_forest:   "steps_leaves",
@@ -73,7 +74,13 @@
     lake_waves:     "waves_shore",
     seagulls:       "waves_seagulls",
     storm:          "thunder",
-    thunderstorm:   "thunder"
+    thunderstorm:   "thunder",
+    rachet:         "clock_wind",
+    ratchet:        "clock_wind",
+    rachet3times:   "clock_wind",
+    clockwork:      "clock_wind",
+    wind_up:        "clock_wind",
+    day_cot:        "clock_wind"
   };
 
   function resolveSfxFilename(key) {
@@ -86,88 +93,341 @@
       return entry[Math.floor(Math.random() * entry.length)] || "";
     }
     if (entry) return entry;
-    return raw.endsWith(".mp3") ? raw : raw + ".mp3";
+    // Strict whitelist guard: reject unmapped invented keys unless explicitly passing a direct .mp3 filename
+    return raw.toLowerCase().endsWith(".mp3") ? raw : "";
   }
 
-  let activeAudio = null;
-  let playingKey = "";
+  // Normalize single sfx, shorthand (sfx + bgSfx), or explicit layers[] into up to 3 clean tracks
+  function normalizeLayers(spec) {
+    if (!spec) return [];
+    const out = [];
+    if (Array.isArray(spec.layers) && spec.layers.length) {
+      spec.layers.slice(0, 3).forEach((item, idx) => {
+        if (!item) return;
+        if (typeof item === "string") {
+          const f = resolveSfxFilename(item);
+          if (f) out.push({ key: item, file: f, role: idx === 0 ? "fg" : "bg", dist: idx === 0 ? "near" : "far", vol: idx === 0 ? 0.85 : 0.32, delay: 0, loop: false });
+          return;
+        }
+        const k = item.key || item.sfx || "";
+        const f = resolveSfxFilename(k);
+        if (!f) return;
+        const role = item.role === "bg" || item.role === "ambient" ? "bg" : "fg";
+        const dist = ["near", "mid", "far"].includes(item.dist) ? item.dist : (role === "bg" ? "far" : "near");
+        const defaultVol = role === "bg" ? (dist === "far" ? 0.30 : 0.44) : (dist === "far" ? 0.48 : dist === "mid" ? 0.68 : 0.86);
+        out.push({
+          key: k,
+          file: f,
+          role,
+          dist,
+          vol: Math.max(0.08, Math.min(1, Number(item.vol ?? defaultVol))),
+          delay: Math.max(0, Math.min(8, Number(item.delay ?? 0))),
+          loop: item.loop != null ? Boolean(item.loop) : (role === "bg")
+        });
+      });
+      return out;
+    }
+
+    const bgKey = spec.bgSfx || spec.ambient || "";
+    const fgKey = spec.sfx || "";
+    const bgFile = resolveSfxFilename(bgKey);
+    const fgFile = resolveSfxFilename(fgKey);
+
+    if (bgFile) {
+      const bgDist = ["near", "mid", "far"].includes(spec.bgDist) ? spec.bgDist : "far";
+      const defBgVol = bgDist === "far" ? 0.30 : bgDist === "mid" ? 0.44 : 0.56;
+      out.push({
+        key: bgKey,
+        file: bgFile,
+        role: "bg",
+        dist: bgDist,
+        vol: Math.max(0.08, Math.min(1, Number(spec.bgVol ?? defBgVol))),
+        delay: 0,
+        loop: spec.bgLoop != null ? Boolean(spec.bgLoop) : true
+      });
+    }
+    if (fgFile) {
+      const fgDist = ["near", "mid", "far"].includes(spec.sfxDist || spec.dist) ? (spec.sfxDist || spec.dist) : "near";
+      const defFgVol = fgDist === "far" ? 0.46 : fgDist === "mid" ? 0.68 : 0.86;
+      const defaultDelay = bgFile ? 0.85 : 0;
+      out.push({
+        key: fgKey,
+        file: fgFile,
+        role: "fg",
+        dist: fgDist,
+        vol: Math.max(0.08, Math.min(1, Number(spec.vol ?? defFgVol))),
+        delay: Math.max(0, Math.min(8, Number(spec.sfxDelay ?? spec.delay ?? defaultDelay))),
+        loop: Boolean(spec.loop)
+      });
+    }
+    return out;
+  }
+
+  function makeSignature(layers) {
+    return layers.map((l) => `${l.key}:${l.role}:${l.dist}`).join("|");
+  }
+
+  // ================= MULTI-LAYER AUDIO ENGINE (Web Audio + HTML5 Fallback) =================
+  let audioCtx = null;
+  let activeSession = null; // { id, sig, tracks[], timers[], fadeTimer, keepLooping }
+  let playingSig = "";
   let sfxState = "idle"; // "idle" | "playing" | "blocked" | "error"
   let onSfxStateChange = null;
+  let sessionSeq = 0;
+
+  function ensureAudioCtx() {
+    if (audioCtx) {
+      if (audioCtx.state === "suspended") {
+        try { audioCtx.resume(); } catch (_) {}
+      }
+      return audioCtx;
+    }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    try {
+      audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    } catch (_) {
+      return null;
+    }
+  }
 
   function stopSfx() {
-    if (activeAudio) {
-      try {
-        activeAudio.pause();
-        activeAudio.currentTime = 0;
-      } catch (_) {}
-      activeAudio = null;
+    if (activeSession) {
+      const sess = activeSession;
+      activeSession = null;
+      sess.timers.forEach((t) => clearTimeout(t));
+      if (sess.fadeTimer) clearInterval(sess.fadeTimer);
+      sess.tracks.forEach((tr) => {
+        if (tr.audio) {
+          try {
+            tr.audio.pause();
+            tr.audio.currentTime = 0;
+          } catch (_) {}
+        }
+        if (tr.source) {
+          try { tr.source.disconnect(); } catch (_) {}
+        }
+        if (tr.filter) {
+          try { tr.filter.disconnect(); } catch (_) {}
+        }
+        if (tr.gain) {
+          try { tr.gain.disconnect(); } catch (_) {}
+        }
+      });
     }
-    playingKey = "";
+    playingSig = "";
     sfxState = "idle";
     if (onSfxStateChange) onSfxStateChange();
   }
 
-  function playSfx(key, opts) {
-    const file = resolveSfxFilename(key);
-    if (!file) return;
-    const loop = Boolean(opts && opts.loop);
-    const vol = Math.max(0.1, Math.min(1, Number((opts && opts.vol) ?? 0.72)));
-
-    stopSfx();
-    playingKey = key;
-
-    let baseIdx = 0;
-    const tryLoad = () => {
-      if (baseIdx >= SFX_BASES.length) {
-        sfxState = "error";
-        playingKey = "";
-        if (onSfxStateChange) onSfxStateChange();
+  function fadeOutAndStop(sess, durationMs) {
+    if (!activeSession || activeSession.id !== sess.id) return;
+    const steps = 16;
+    const stepMs = Math.max(30, Math.round(durationMs / steps));
+    let step = 0;
+    if (sess.fadeTimer) clearInterval(sess.fadeTimer);
+    sess.fadeTimer = setInterval(() => {
+      if (!activeSession || activeSession.id !== sess.id) {
+        clearInterval(sess.fadeTimer);
         return;
       }
-      const audio = new Audio(SFX_BASES[baseIdx] + encodeURIComponent(file));
-      audio.volume = vol;
-      audio.loop = loop;
-      activeAudio = audio;
-
-      audio.addEventListener("ended", () => {
-        if (activeAudio === audio) {
-          sfxState = "idle";
-          playingKey = "";
-          if (onSfxStateChange) onSfxStateChange();
+      step += 1;
+      const ratio = Math.max(0, 1 - step / steps);
+      sess.tracks.forEach((tr) => {
+        if (tr.gain && audioCtx) {
+          try {
+            tr.gain.gain.setValueAtTime(tr.targetVol * ratio, audioCtx.currentTime);
+          } catch (_) {}
+        } else if (tr.audio) {
+          try {
+            tr.audio.volume = Math.max(0, Math.min(1, tr.targetVol * ratio));
+          } catch (_) {}
         }
       });
+      if (step >= steps) {
+        clearInterval(sess.fadeTimer);
+        if (activeSession && activeSession.id === sess.id) stopSfx();
+      }
+    }, stepMs);
+  }
 
-      audio.addEventListener("error", () => {
-        if (activeAudio !== audio) return;
-        baseIdx += 1;
-        tryLoad();
-      });
+  function playLayers(layers, opts) {
+    if (!Array.isArray(layers) || !layers.length) {
+      sfxState = "error";
+      playingSig = "";
+      if (onSfxStateChange) onSfxStateChange();
+      return;
+    }
+    stopSfx();
 
-      const p = audio.play();
-      if (p && typeof p.then === "function") {
-        p.then(() => {
-          if (activeAudio === audio) {
-            sfxState = "playing";
-            if (onSfxStateChange) onSfxStateChange();
+    const sig = makeSignature(layers);
+    const keepLooping = Boolean(opts && opts.loopAll);
+    const ctx = ensureAudioCtx();
+    const sess = {
+      id: ++sessionSeq,
+      sig,
+      tracks: [],
+      timers: [],
+      fadeTimer: null,
+      keepLooping,
+      startedCount: 0,
+      failedCount: 0,
+      fgTotal: layers.filter((l) => l.role === "fg" && !l.loop).length,
+      fgEnded: 0,
+      hasBgLoop: layers.some((l) => l.role === "bg" && l.loop)
+    };
+    activeSession = sess;
+    playingSig = sig;
+
+    const checkFinish = (tr) => {
+      if (!activeSession || activeSession.id !== sess.id) return;
+      if (tr.role === "fg" && !tr.loop) {
+        sess.fgEnded += 1;
+        if (sess.fgEnded >= sess.fgTotal) {
+          if (sess.hasBgLoop && !sess.keepLooping) {
+            // Let ambient bed breathe 1.6s after foreground finishes, then fade out cleanly
+            const tailTimer = setTimeout(() => fadeOutAndStop(sess, 1300), 1600);
+            sess.timers.push(tailTimer);
+          } else if (!sess.hasBgLoop && !sess.keepLooping) {
+            stopSfx();
           }
-        }).catch((err) => {
-          if (activeAudio !== audio) return;
-          if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) {
-            sfxState = "blocked";
-            playingKey = "";
-            if (onSfxStateChange) onSfxStateChange();
-          } else {
-            baseIdx += 1;
-            tryLoad();
-          }
-        });
-      } else {
-        sfxState = "playing";
-        if (onSfxStateChange) onSfxStateChange();
+        }
+      } else if (sess.fgTotal === 0 && !tr.loop) {
+        const anyRunning = sess.tracks.some((x) => x.audio && !x.audio.ended && !x.audio.paused);
+        if (!anyRunning) stopSfx();
       }
     };
 
-    tryLoad();
+    layers.forEach((layer) => {
+      const tr = {
+        layer,
+        role: layer.role,
+        loop: layer.loop,
+        targetVol: layer.vol,
+        audio: null,
+        source: null,
+        filter: null,
+        gain: null
+      };
+      sess.tracks.push(tr);
+
+      const startTrack = () => {
+        if (!activeSession || activeSession.id !== sess.id) return;
+        let baseIdx = 0;
+
+        const tryLoad = () => {
+          if (!activeSession || activeSession.id !== sess.id) return;
+          if (baseIdx >= SFX_BASES.length) {
+            sess.failedCount += 1;
+            if (sess.failedCount >= layers.length) {
+              sfxState = "error";
+              playingSig = "";
+              activeSession = null;
+              if (onSfxStateChange) onSfxStateChange();
+            }
+            return;
+          }
+
+          const url = SFX_BASES[baseIdx] + encodeURIComponent(layer.file);
+          const audio = new Audio();
+          audio.crossOrigin = "anonymous";
+          audio.preload = "auto";
+          audio.loop = layer.loop;
+          audio.src = url;
+          tr.audio = audio;
+
+          // Wire Web Audio spatial filter (low-pass for distant/muffled feel + gentle fade-in for bg)
+          let wiredWebAudio = false;
+          if (ctx) {
+            try {
+              const source = ctx.createMediaElementSource(audio);
+              const gain = ctx.createGain();
+              const now = ctx.currentTime;
+              if (layer.role === "bg") {
+                gain.gain.setValueAtTime(0.01, now);
+                gain.gain.linearRampToValueAtTime(layer.vol, now + 0.45);
+              } else {
+                gain.gain.setValueAtTime(layer.vol, now);
+              }
+
+              if (layer.dist === "far" || layer.dist === "mid") {
+                const filter = ctx.createBiquadFilter();
+                filter.type = "lowpass";
+                filter.frequency.setValueAtTime(layer.dist === "far" ? 1350 : 2750, now);
+                filter.Q.setValueAtTime(0.7, now);
+                source.connect(filter);
+                filter.connect(gain);
+                tr.filter = filter;
+              } else {
+                source.connect(gain);
+              }
+              gain.connect(ctx.destination);
+              tr.source = source;
+              tr.gain = gain;
+              audio.volume = 1;
+              wiredWebAudio = true;
+            } catch (_) {
+              wiredWebAudio = false;
+            }
+          }
+          if (!wiredWebAudio) {
+            audio.volume = Math.max(0.05, Math.min(1, layer.vol));
+          }
+
+          audio.addEventListener("ended", () => {
+            if (!activeSession || activeSession.id !== sess.id || tr.audio !== audio) return;
+            checkFinish(tr);
+          });
+
+          audio.addEventListener("error", () => {
+            if (!activeSession || activeSession.id !== sess.id || tr.audio !== audio) return;
+            if (tr.source) { try { tr.source.disconnect(); } catch (_) {} tr.source = null; }
+            if (tr.filter) { try { tr.filter.disconnect(); } catch (_) {} tr.filter = null; }
+            if (tr.gain) { try { tr.gain.disconnect(); } catch (_) {} tr.gain = null; }
+            baseIdx += 1;
+            tryLoad();
+          });
+
+          const p = audio.play();
+          if (p && typeof p.then === "function") {
+            p.then(() => {
+              if (!activeSession || activeSession.id !== sess.id || tr.audio !== audio) return;
+              sess.startedCount += 1;
+              sfxState = "playing";
+              if (onSfxStateChange) onSfxStateChange();
+            }).catch((err) => {
+              if (!activeSession || activeSession.id !== sess.id || tr.audio !== audio) return;
+              if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) {
+                stopSfx();
+                sfxState = "blocked";
+                if (onSfxStateChange) onSfxStateChange();
+              } else {
+                if (tr.source) { try { tr.source.disconnect(); } catch (_) {} tr.source = null; }
+                if (tr.filter) { try { tr.filter.disconnect(); } catch (_) {} tr.filter = null; }
+                if (tr.gain) { try { tr.gain.disconnect(); } catch (_) {} tr.gain = null; }
+                baseIdx += 1;
+                tryLoad();
+              }
+            });
+          } else {
+            sess.startedCount += 1;
+            sfxState = "playing";
+            if (onSfxStateChange) onSfxStateChange();
+          }
+        };
+
+        tryLoad();
+      };
+
+      if (layer.delay > 0) {
+        const tm = setTimeout(startTrack, Math.round(layer.delay * 1000));
+        sess.timers.push(tm);
+      } else {
+        startTrack();
+      }
+    });
   }
 
   const style = document.createElement("style");
@@ -291,7 +551,9 @@
     .sfx-play{flex-shrink:0;width:36px;height:36px;border-radius:50%;border:1px solid rgba(148,163,184,.35);background:rgba(24,30,38,.92);color:#e2e8f0;font-size:13px;display:flex;align-items:center;justify-content:center;cursor:pointer}
     .sfx-play.on{border-color:#60a5fa;background:rgba(37,99,235,.28);color:#eff6ff}
     .sfx-info{min-width:0;flex:1}
-    .sfx-lbl{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;font-weight:700;color:#94a3b8;letter-spacing:.3px;margin-bottom:2px}
+    .sfx-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:2px}
+    .sfx-lbl{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;font-weight:700;color:#94a3b8;letter-spacing:.3px}
+    .sfx-mix-tag{font-family:ui-monospace,monospace;font-size:9.5px;color:#93c5fd;background:rgba(37,99,235,.16);border:1px solid rgba(96,165,250,.32);border-radius:999px;padding:1px 6px;flex-shrink:0}
     .sfx-cap{font-size:12.5px;color:#e5ebf0;line-height:1.42}
     .sfx-sub{font-size:10.5px;color:#64748b;margin-top:3px;font-family:ui-monospace,monospace}
     .sfx-bars{display:inline-flex;align-items:center;gap:2px;height:12px;vertical-align:middle;margin-right:4px}
@@ -306,25 +568,31 @@
   wrap.className = "nm-wrap";
   root.appendChild(wrap);
 
-  // ================= VIEW 0: ATMOSPHERIC SFX CARD =================
+  // ================= VIEW 0: ATMOSPHERIC SFX CARD (SINGLE OR MULTI-LAYER) =================
   if (D.view === "sfx") {
-    const sfxKey = D.sfx || "";
+    const layers = normalizeLayers(D);
     const isGlitch = Boolean(D.glitch);
-    const loop = Boolean(D.loop);
+    const loopAll = Boolean(D.loop);
+    const isLayered = layers.length > 1;
 
     function renderSfxCard() {
       const isPlaying = sfxState === "playing";
-      const statusText = isPlaying
-        ? `<span class="sfx-bars"><i></i><i></i><i></i></span> Đang phát • Chạm để dừng`
-        : sfxState === "error"
-          ? `Không tìm thấy tệp âm thanh trên CDN`
-          : `Chạm để nghe âm thanh hiện trường`;
+      const statusText = !layers.length
+        ? `Không có tệp âm thanh khớp danh sách`
+        : isPlaying
+          ? `<span class="sfx-bars"><i></i><i></i><i></i></span> Đang phát • Chạm để dừng`
+          : sfxState === "error"
+            ? `Không tải được tệp âm thanh từ CDN`
+            : `Chạm để nghe âm thanh hiện trường`;
 
       wrap.innerHTML = `
         <div class="sfx-card ${isGlitch ? "glitch" : ""}" data-sfx-toggle="1">
           <button class="sfx-play ${isPlaying ? "on" : ""}" type="button" aria-label="Phát âm thanh">${isPlaying ? "■" : "▶"}</button>
           <div class="sfx-info">
-            <div class="sfx-lbl">🎧 ${esc(D.label || "Âm thanh hiện trường")}</div>
+            <div class="sfx-head">
+              <div class="sfx-lbl">🎧 ${esc(D.label || "Âm thanh hiện trường")}</div>
+              ${isLayered ? `<span class="sfx-mix-tag">${layers.length} lớp âm</span>` : ""}
+            </div>
             ${D.caption ? `<div class="sfx-cap">${esc(D.caption)}</div>` : ""}
             <div class="sfx-sub">${statusText}</div>
           </div>
@@ -334,14 +602,14 @@
     onSfxStateChange = renderSfxCard;
 
     wrap.addEventListener("click", (e) => {
-      if (!e.target.closest("[data-sfx-toggle]")) return;
+      if (!e.target.closest("[data-sfx-toggle]") || !layers.length) return;
       if (sfxState === "playing") stopSfx();
-      else playSfx(sfxKey, { loop, vol: D.vol ?? 0.78 });
+      else playLayers(layers, { loopAll });
     });
 
     renderSfxCard();
-    if (sfxKey && D.autoplay !== false) {
-      playSfx(sfxKey, { loop, vol: D.vol ?? 0.78 });
+    if (layers.length && D.autoplay !== false) {
+      playLayers(layers, { loopAll });
     }
     return;
   }
@@ -441,7 +709,7 @@
     return;
   }
 
-  // ================= VIEW 2: YOUTUBE (ALL GENRES + SITUATIONAL SFX) =================
+  // ================= VIEW 2: YOUTUBE (ALL GENRES + SINGLE/LAYERED SFX) =================
   if (D.view === "yt" || D.view === "vlog") {
     const V = D.video || {};
     const vStyle = ["normal", "raw", "doc"].includes(V.style)
@@ -452,7 +720,7 @@
       : [{ time: "00:00", label: "Mở đầu", pct: 5, visual: V.desc || "Khung hình đang phát.", audio: "", glitch: false }];
     const cmts = Array.isArray(V.comments) ? V.comments : [];
     const rels = Array.isArray(D.related) ? D.related : [];
-    const hasAnySfx = frames.some((f) => Boolean(f.sfx)) || cmts.some((c) => Boolean(c.sfx));
+    const hasAnySfx = frames.some((f) => normalizeLayers(f).length > 0) || cmts.some((c) => normalizeLayers(c).length > 0);
 
     let curIdx = 0;
     let subbed = false;
@@ -478,10 +746,11 @@
         ? `<span class="yt-cat-tag">${esc(V.category)}</span>`
         : `<span>${esc(V.duration || "")}</span>`;
 
-      const frameSfx = F.sfx || "";
-      const isFramePlaying = Boolean(frameSfx && sfxState === "playing" && playingKey === frameSfx);
-      const sfxBtnHtml = frameSfx
-        ? `<button class="yt-sfx-btn ${isFramePlaying ? "on" : ""}" data-play-sfx="${esc(frameSfx)}">${isFramePlaying ? "■ Dừng" : "▶ Nghe"}</button>`
+      const frameLayers = normalizeLayers(F);
+      const frameSig = makeSignature(frameLayers);
+      const isFramePlaying = Boolean(frameLayers.length && sfxState === "playing" && playingSig === frameSig);
+      const sfxBtnHtml = frameLayers.length
+        ? `<button class="yt-sfx-btn ${isFramePlaying ? "on" : ""}" data-play-frame="1">${isFramePlaying ? "■ Dừng" : "▶ Nghe"}</button>`
         : "";
 
       const markers = frames.map((fr, i) => {
@@ -529,7 +798,7 @@
           <div class="yt-frame-box">
             <div class="yt-flabel">[${esc(F.time)}] ${esc(F.label || "Khung hình đang phát")}</div>
             <p class="yt-fvis">${esc(F.visual)}</p>
-            ${(F.audio || frameSfx) ? `<div class="yt-faud"><span>🔊 ${esc(F.audio || "Âm thanh hiện trường")}</span>${sfxBtnHtml}</div>` : ""}
+            ${(F.audio || frameLayers.length) ? `<div class="yt-faud"><span>🔊 ${esc(F.audio || "Âm thanh hiện trường")}</span>${sfxBtnHtml}</div>` : ""}
           </div>
           <div class="yt-controls">
             <div class="yt-bar"><div class="yt-bar-fill" style="width:${pct}%"></div>${markers}</div>
@@ -556,8 +825,9 @@
 
     function triggerFrameSfx(fr) {
       stopSfx();
-      if (soundOn && fr && fr.sfx) {
-        playSfx(fr.sfx, { vol: 0.72 });
+      const fl = normalizeLayers(fr);
+      if (soundOn && fl.length) {
+        playLayers(fl, { loopAll: false });
       }
     }
 
@@ -569,11 +839,12 @@
         renderYT();
         return;
       }
-      const pBtn = e.target.closest("[data-play-sfx]");
+      const pBtn = e.target.closest("[data-play-frame]");
       if (pBtn) {
-        const key = pBtn.dataset.playSfx;
-        if (sfxState === "playing" && playingKey === key) stopSfx();
-        else { soundOn = true; playSfx(key, { vol: 0.72 }); }
+        const fl = normalizeLayers(currentFrame());
+        const sig = makeSignature(fl);
+        if (sfxState === "playing" && playingSig === sig) stopSfx();
+        else if (fl.length) { soundOn = true; playLayers(fl, { loopAll: false }); }
         renderYT();
         return;
       }
@@ -601,7 +872,9 @@
             visual: c.frameNote || c.text,
             audio: "",
             glitch: !!(c.glitch || c.anomaly),
-            sfx: c.sfx || ""
+            sfx: c.sfx || "",
+            bgSfx: c.bgSfx || "",
+            layers: c.layers || null
           };
         }
         renderYT();
